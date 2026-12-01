@@ -113,14 +113,69 @@ _RAW_COURSES = [
      "选题、文献、建模、答辩", "选题、文献、建模与答辩；综合训练"),
 ]
 
-COURSES = []
-for _n, _c, _t, _cat, _p, _lv, _kn, _b in _RAW_COURSES:
+_EXTRA_COURSES = [
+    ("离散数学", 3.0, 2, "计算机类课程", False, {"M3": 2, "M1": 1},
+     "集合、图论、数理逻辑", "离散结构与组合推理；计算机方向的先修课"),
+    ("计算方法", 3.0, 4, "专业核心课", True, {"M5": 2, "M3": 2},
+     "算法稳定性、误差分析", "数值方法的收敛性与误差分析；含编程实现"),
+    ("软件工程", 3.0, 6, "计算机类课程", True, {"M3": 2, "M4": 1, "M7": 1},
+     "需求、设计、测试、协作", "工程化开发流程与团队协作；含项目实训"),
+    ("抽样调查", 3.0, 5, "专业选修课", False, {"M2": 2, "M4": 2, "M6": 1},
+     "抽样设计、误差、问卷", "抽样框设计、误差估计与问卷实施"),
+    ("回归分析", 3.0, 5, "专业选修课", False, {"M2": 2, "M4": 2, "M6": 1},
+     "线性回归、模型诊断", "线性回归建模与模型诊断；面向实证分析"),
+    ("时间序列分析", 3.0, 6, "专业选修课", False, {"M2": 2, "M4": 1, "M6": 1},
+     "平稳性、ARIMA、预测", "时序建模与预测；面向经济与金融数据"),
+    ("数学史与数学文化", 2.0, 5, "专业选修课", False, {"M1": 1, "M7": 2},
+     "数学思想史、教学素材", "数学思想演进与教学素材积累"),
+    ("教育心理学", 2.0, 6, "专业选修课", False, {"M7": 2, "M6": 1},
+     "学习理论、学生心理", "面向教师岗位的教育心理基础"),
+]
+
+_LIB = {}
+for _n, _c, _t, _cat, _p, _lv, _kn, _b in _RAW_COURSES + _EXTRA_COURSES:
     _row = {"name": _n, "credits": _c, "term": _t, "term_label": TERM_LABELS[_t],
             "category": _cat, "practice": _p, "knowledge": _kn, "basis": _b}
     for _k in DIM_KEYS:
         _row[_k] = int(_lv.get(_k, 0))
-    COURSES.append(_row)
+    _LIB[_n] = _row
 
+_BIT = [n for n, *_ in _RAW_COURSES]
+
+SCHOOLS = [
+    {
+        "id": "bit", "name": "北京理工大学", "major": "数学与应用数学",
+        "updated": "2026-11-20", "source": "公开培养方案（示例整理）",
+        "note": "理工背景，数学基础与建模训练较重",
+        "course_names": _BIT,
+    },
+    {
+        "id": "shu", "name": "上海大学", "major": "信息与计算科学",
+        "updated": "2026-11-18", "source": "公开培养方案（示例整理）",
+        "note": "计算机类课程更多，偏工程与算法方向",
+        "course_names": [n for n in _BIT if n not in ("数学教学技能训练", "教育心理学")]
+                        + ["离散数学", "计算方法", "软件工程"],
+    },
+    {
+        "id": "zzu", "name": "郑州大学", "major": "统计学",
+        "updated": "2026-11-15", "source": "公开培养方案（示例整理）",
+        "note": "统计类课程更完整，教育类实践较少",
+        "course_names": [n for n in _BIT
+                         if n not in ("复变函数", "抽象代数", "机器学习", "数据可视化",
+                                      "数学教学技能训练")]
+                        + ["抽样调查", "回归分析", "时间序列分析"],
+    },
+]
+SCHOOL_BY_ID = {s["id"]: s for s in SCHOOLS}
+
+
+def school_courses(school_id: str):
+    """返回某所学校的课程列表（深拷贝，避免跨页互相污染）。"""
+    s = SCHOOL_BY_ID[school_id]
+    return [dict(_LIB[n]) for n in s["course_names"]]
+
+
+COURSES = school_courses("bit")
 COURSE_BY_NAME = {c["name"]: c for c in COURSES}
 COURSE_ORDER = [c["name"] for c in COURSES]
 COURSE_CATEGORIES = ["数学基础课", "专业核心课", "专业选修课", "计算机类课程", "实践课程"]

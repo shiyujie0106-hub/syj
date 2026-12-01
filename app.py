@@ -19,7 +19,8 @@ import streamlit as st
 from data import (
     CAT_COLOR, CAT_NAME, CATEGORIES, CONFIG, COURSES, COURSE_BY_NAME,
     COURSE_CATEGORIES, COURSE_ORDER, DATA_NOTE, DIM_KEYS, DIM_NAME, JOBS,
-    PRESETS, TERM_LABELS, VERSION, cat_demand, demand_weight, preset_courses,
+    PRESETS, SCHOOLS, SCHOOL_BY_ID, TERM_LABELS, VERSION, cat_demand,
+    demand_weight, preset_courses, school_courses,
 )
 
 try:
@@ -54,6 +55,10 @@ CSS = """
   [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked){
     background:#3978D5; box-shadow:0 2px 8px rgba(57,120,213,.35);
   }
+  [data-testid="stSidebar"] [data-baseweb="select"] > div{
+      background:rgba(255,255,255,.10) !important; border-color:rgba(255,255,255,.20) !important; }
+  [data-testid="stSidebar"] [data-baseweb="select"] svg{ fill:#E6EDF7 !important; }
+  [data-testid="stSidebar"] label{ font-size:12px; opacity:.8; }
   .brand{ display:flex; align-items:center; gap:10px; padding:2px 4px 14px;
           border-bottom:1px solid rgba(255,255,255,.10); margin-bottom:12px; }
   .brand .logo{ width:36px;height:36px;border-radius:10px;background:#3978D5;
@@ -257,9 +262,10 @@ def card_close():
 
 
 def topbar(subtitle=""):
+    sch = SCHOOL_BY_ID.get(st.session_state.get("school_id", "bit"), SCHOOLS[0])
     st.markdown(
-        f'<div class="topbar"><div><span class="chip">北京理工大学</span>'
-        f'<span class="chip">数学与应用数学</span>'
+        f'<div class="topbar"><div><span class="chip">{sch["name"]}</span>'
+        f'<span class="chip">{sch["major"]}</span>'
         f'<span style="font-size:12.5px;color:#64748B">{subtitle}</span></div>'
         f'<div class="right">数据更新 {date.today().isoformat()}　｜　指标版本 {VERSION}</div></div>',
         unsafe_allow_html=True)
@@ -737,6 +743,31 @@ with st.sidebar:
     st.markdown(f'<div class="note" style="color:#8FA6C4;border-top:1px solid rgba(255,255,255,.1);'
                 f'padding-top:12px;font-size:11px">指标版本 {VERSION}<br>{DATA_NOTE}<br><br>'
                 f'输出仅为课程规划参考，不构成就业预测。</div>', unsafe_allow_html=True)
+
+# ---------------------------------------------------------------- 学校选择条（页面顶部）
+st.session_state.setdefault("school_id", "bit")
+_ids = [x["id"] for x in SCHOOLS]
+_c1, _c2 = st.columns([1, 3.4], gap="small")
+with _c1:
+    _picked = st.selectbox("选择学校", _ids,
+                           index=_ids.index(st.session_state["school_id"]),
+                           format_func=lambda i: f'{SCHOOL_BY_ID[i]["name"]} · {SCHOOL_BY_ID[i]["major"]}',
+                           label_visibility="collapsed")
+with _c2:
+    _s = SCHOOL_BY_ID[st.session_state["school_id"]]
+    st.markdown(f'<div class="note" style="padding-top:9px">'
+                f'培养方案更新 {_s["updated"]} ｜ 来源：{_s["source"]} ｜ {_s["note"]}</div>',
+                unsafe_allow_html=True)
+
+if _picked != st.session_state["school_id"]:
+    _new = school_courses(_picked)
+    COURSES[:] = _new
+    COURSE_BY_NAME.clear()
+    COURSE_BY_NAME.update({c["name"]: c for c in _new})
+    COURSE_ORDER[:] = [c["name"] for c in _new]
+    st.session_state["school_id"] = _picked
+    st.session_state.pop("courses", None)
+    st.rerun()
 
 for name, fn in PAGES:
     if choice == name:
