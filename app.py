@@ -16,6 +16,8 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
+import db
+
 from data import (
     CAT_COLOR, CAT_NAME, CATEGORIES, CONFIG, COURSES, COURSE_BY_NAME,
     COURSE_CATEGORIES, COURSE_ORDER, DATA_NOTE, DIM_KEYS, DIM_NAME, JOBS,
@@ -31,6 +33,7 @@ except Exception:  # noqa: BLE001
 W = {"width": "stretch"} if _MODERN else {"use_container_width": True}
 
 st.set_page_config(page_title="数途 · 高校数学专业数据诊断平台", page_icon="🎓", layout="wide")
+db.init_db()
 
 BLUE, DEEP = "#3978D5", "#142B48"
 
@@ -379,35 +382,59 @@ def page_courses():
     sec("课程库", f"{len(COURSES)} 门 · 可编辑")
 
     df = pd.DataFrame([{
-        "课程名称": c["name"], "课程类别": c["category"], "学分": c["credits"],
-        "核心知识点": c["knowledge"], "学期": c["term_label"],
+        "学期序": c["term"], "课程名称": c["name"], "课程类别": c["category"],
+        "学分": c["credits"], "核心知识点": c["knowledge"], "学期": c["term_label"],
+        "判定依据": c.get("basis", ""),
         **{DIM_NAME[k]: c[k] for k in DIM_KEYS},
     } for c in COURSES])
 
-    up = st.file_uploader("Excel / CSV 批量导入（列名与下表一致）", type=["csv", "xlsx"],
-                          label_visibility="collapsed")
+    up = st.file_uploader("Excel / CSV 批量导入（列名与下表一致，含「课程名称」「学期序」）",
+                          type=["csv", "xlsx"], label_visibility="collapsed")
     if up is not None:
         try:
             new = pd.read_excel(up) if up.name.endswith("xlsx") else pd.read_csv(up)
-            st.success(f"已读取 {len(new)} 行、{len(new.columns)} 列，可对照下表核对字段。")
-            with st.expander("查看导入内容"):
-                st.dataframe(new.head(15), **W)
+            new.columns = [str(c).strip() for c in new.columns]
+            if "课程名称" not in new.columns:
+                st.error("缺少「课程名称」列，无法导入。")
+            else:
+                st.success(f"已读取 {len(new)} 行、{len(new.columns)} 列。")
+                with st.expander("查看导入内容"):
+                    st.dataframe(new.head(15), **W)
+                if st.button(f"📥 导入到本校（覆盖现有 {len(COURSES)} 门）", **W):
+                    n = db.replace_courses(st.session_state["school_id"], new)
+                    st.success(f"已导入 {n} 门课程到本校。")
+                    st.rerun()
         except Exception as exc:  # noqa: BLE001
             st.error(f"读取失败：{exc}")
 
-    st.data_editor(
+    edited = st.data_editor(
         df, num_rows="dynamic", hide_index=True, height=420, **W,
         column_config={
-            "课程名称": st.column_config.TextColumn(width=170),
+            "学期序": st.column_config.NumberColumn("学期序", min_value=1, max_value=8, step=1, width=68),
+            "课程名称": st.column_config.TextColumn(width=165),
             "课程类别": st.column_config.SelectboxColumn(options=COURSE_CATEGORIES, width=105),
             "学分": st.column_config.NumberColumn(min_value=.5, max_value=12, step=.5, width=65),
-            "核心知识点": st.column_config.TextColumn(width=180),
-            "学期": st.column_config.TextColumn(width=72, disabled=True),
+            "核心知识点": st.column_config.TextColumn(width=170),
+            "学期": st.column_config.TextColumn(width=68, disabled=True),
+            "判定依据": st.column_config.TextColumn(width=200),
             **{DIM_NAME[k]: st.column_config.NumberColumn(min_value=0, max_value=3, step=1, width=58)
                for k in DIM_KEYS},
         })
     st.caption("能力编码 0—3：0 未发现覆盖 / 1 间接涉及 / 2 有明确教学内容 / 3 明确教学且含实践训练。"
-               "表格内增删改在本次会话内生效；正式版本请把改动写回 data.py 并提交。")
+               "学期序 1—8 对应大一上到大四下。改完点下面的「保存到数据库」才会生效。")
+
+    s1, s2, s3 = st.columns([1, 1, 2], gap="small")
+    with s1:
+        if st.button("💾 保存到数据库", **W):
+            n = db.replace_courses(st.session_state["school_id"], edited)
+            st.success(f"已保存 {n} 门课程")
+            st.rerun()
+    with s2:
+        if st.button("↺ 放弃修改", **W):
+            st.rerun()
+    with s3:
+        st.markdown(f'<div class="note" style="padding-top:8px">当前库中 {len(COURSES)} 门 · '
+                    f'表格中 {len(edited)} 行 · 未保存的改动刷新即丢失</div>', unsafe_allow_html=True)
 
     a, b, c = st.columns([1, 1, 2], gap="small")
     with a:
@@ -745,29 +772,65 @@ with st.sidebar:
                 f'输出仅为课程规划参考，不构成就业预测。</div>', unsafe_allow_html=True)
 
 # ---------------------------------------------------------------- 学校选择条（页面顶部）
-st.session_state.setdefault("school_id", "bit")
-_ids = [x["id"] for x in SCHOOLS]
-_c1, _c2 = st.columns([1, 3.4], gap="small")
+def _sync_courses(sid: str) -> None:
+    new = db.courses_of(sid)
+    COURSES[:] = new
+    COURSE_BY_NAME.clear()
+    COURSE_BY_NAME.update({c["name"]: c for c in new})
+    COURSE_ORDER[:] = [c["name"] for c in new]
+
+
+_ALL = db.list_schools()
+SCHOOL_BY_ID.clear()
+SCHOOL_BY_ID.update({s["id"]: s for s in _ALL})
+st.session_state.setdefault("school_id", _ALL[0]["id"] if _ALL else "")
+
+_ids = [s["id"] for s in _ALL] + ["__new__"]
+_c1, _c2 = st.columns([1.05, 3.2], gap="small")
 with _c1:
-    _picked = st.selectbox("选择学校", _ids,
-                           index=_ids.index(st.session_state["school_id"]),
-                           format_func=lambda i: f'{SCHOOL_BY_ID[i]["name"]} · {SCHOOL_BY_ID[i]["major"]}',
-                           label_visibility="collapsed")
+    _picked = st.selectbox(
+        "选择学校", _ids,
+        index=_ids.index(st.session_state["school_id"]) if st.session_state["school_id"] in _ids else 0,
+        format_func=lambda i: "＋ 新建学校" if i == "__new__"
+        else f'{SCHOOL_BY_ID[i]["name"]} · {SCHOOL_BY_ID[i]["major"]}',
+        label_visibility="collapsed")
+
+_cur = SCHOOL_BY_ID.get(st.session_state["school_id"])
 with _c2:
-    _s = SCHOOL_BY_ID[st.session_state["school_id"]]
-    st.markdown(f'<div class="note" style="padding-top:9px">'
-                f'培养方案更新 {_s["updated"]} ｜ 来源：{_s["source"]} ｜ {_s["note"]}</div>',
-                unsafe_allow_html=True)
+    if _cur:
+        st.markdown(f'<div class="note" style="padding-top:9px">培养方案更新 {_cur["updated"]} ｜ '
+                    f'{_cur["n_courses"]} 门课程 ｜ 来源：{_cur["source"] or "—"}'
+                    f'{" ｜ " + _cur["note"] if _cur["note"] else ""}</div>', unsafe_allow_html=True)
+
+if _picked == "__new__":
+    with st.form("new_school", clear_on_submit=True):
+        a, b, c = st.columns([1, 1, 1.4])
+        with a:
+            n_name = st.text_input("学校名称", placeholder="如 南京大学")
+        with b:
+            n_major = st.text_input("专业名称", placeholder="如 数学与应用数学")
+        with c:
+            n_copy = st.selectbox("课程模板", ["（空课程库）"] + [s["name"] for s in _ALL])
+        n_note = st.text_input("一句话特点（可选）", placeholder="如 偏基础数学，选修自由度大")
+        if st.form_submit_button("创建并切换到该校", **W):
+            if not n_name.strip():
+                st.error("学校名称不能为空")
+            else:
+                src = next((s["id"] for s in _ALL if s["name"] == n_copy), None)
+                new_id = db.create_school(n_name.strip(), n_major.strip() or "数学类",
+                                          n_note.strip(), "用户新建", src)
+                st.session_state["school_id"] = new_id
+                st.session_state.pop("courses", None)
+                st.rerun()
+    st.stop()
 
 if _picked != st.session_state["school_id"]:
-    _new = school_courses(_picked)
-    COURSES[:] = _new
-    COURSE_BY_NAME.clear()
-    COURSE_BY_NAME.update({c["name"]: c for c in _new})
-    COURSE_ORDER[:] = [c["name"] for c in _new]
     st.session_state["school_id"] = _picked
     st.session_state.pop("courses", None)
     st.rerun()
+
+_sync_courses(st.session_state["school_id"])
+st.write("")
 
 for name, fn in PAGES:
     if choice == name:
