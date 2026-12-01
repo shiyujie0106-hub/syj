@@ -527,7 +527,8 @@ def page_match():
         st.markdown(f'<div class="note">已选 <b>{len(sel)}</b> 门 · <b>{tc:g}</b> 学分 · '
                     f'最近学期 <b>{TERM_LABELS.get(last, "—")}</b></div>', unsafe_allow_html=True)
     with right:
-        job = next(j for j in JOBS if j["name"] == st.selectbox("目标岗位", [j["name"] for j in JOBS]))
+        job_name = st.selectbox("目标岗位", [j["name"] for j in JOBS])
+        job = next(j for j in JOBS if j["name"] == job_name)
         st.markdown(f'<div class="card" style="padding:11px 13px">'
                     f'<span class="tag" style="background:{CAT_COLOR[job["cat"]]}1f;'
                     f'color:{CAT_COLOR[job["cat"]]}">{CAT_NAME[job["cat"]]}</span> '
@@ -612,7 +613,8 @@ def page_report():
     sel = st.session_state.get("courses") or preset_courses(6)
     scope = st.radio("报告范围", ["单个岗位", "全部岗位方向"], horizontal=True)
     if scope == "单个岗位":
-        job = next(j for j in JOBS if j["name"] == st.selectbox("选择岗位", [j["name"] for j in JOBS]))
+        job_name = st.selectbox("选择岗位", [j["name"] for j in JOBS])
+        job = next(j for j in JOBS if j["name"] == job_name)
         demand, title = job["demand"], f"{job['name']}（{CAT_NAME[job['cat']]}）"
     else:
         demand = {k: sum(cat_demand(c)[k] for c, *_ in CATEGORIES) / len(CATEGORIES) for k in DIM_KEYS}
