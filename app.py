@@ -1,24 +1,15 @@
 # -*- coding: utf-8 -*-
 """
-数途 · 课程—岗位匹配诊断系统
-==============================
-一个可部署的 Streamlit 原型，面向两类用户：
+数途 · 高校数学专业数据诊断平台
+==================================
+六大模块：数据驾驶舱 / 课程体系管理 / 就业岗位数据库 / 智能匹配诊断 / 诊断报告中心 / 数据管理中心
 
-  1) 学生端：选择已修课程 → 选定目标岗位 → 得到“能力覆盖度 / 缺口 / 学习路径”，
-     并导出可直接交给老师或放进作品集的诊断报告。
-  2) 院系端：把 N 名学生的修读情况聚合，看课程体系在“岗位能力”上的覆盖热力图与缺口排序。
-
-设计原则（对应《数途商业计划书》）：
-  · 分数只有一个口径：7.3 的“学分加权覆盖度”，任何数字都能用公式复算出来；
-  · 每个结论都能溯源：能力编码有依据、岗位有说明、方法有页面、报告带版本号；
-  · 页面只保留三步：选课 → 选岗 → 看结果，不做多余的滑块与隐藏页签。
-
-运行：  streamlit run app.py
+算法：c_i = Σ(学分×编码) / Σ(学分×3)；M_j = Σ w_ij · c_i
+运行：streamlit run app.py
 """
 
 from __future__ import annotations
 
-import random
 from datetime import date
 
 import pandas as pd
@@ -26,161 +17,111 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from data import (
-    CONFIG, COURSES, COURSE_BY_NAME, COURSE_ORDER, DATA_NOTE, DEPT_NAME,
-    DEPT_STUDENTS, DIM_KEYS, DIM_NAME, JOBS, TERM_LABELS, VERSION,
-    preset_courses,
+    CAT_COLOR, CAT_NAME, CATEGORIES, CONFIG, COURSES, COURSE_BY_NAME,
+    COURSE_CATEGORIES, COURSE_ORDER, DATA_NOTE, DIM_KEYS, DIM_NAME, JOBS,
+    PRESETS, TERM_LABELS, VERSION, cat_demand, demand_weight, preset_courses,
 )
 
-# Streamlit 1.49 起把 use_container_width 换成了 width="stretch"；两个版本都兼容。
 try:
     from packaging.version import Version
-
     _MODERN = Version(st.__version__) >= Version("1.49")
 except Exception:  # noqa: BLE001
     _MODERN = False
 W = {"width": "stretch"} if _MODERN else {"use_container_width": True}
 
-st.set_page_config(
-    page_title="数途 · 课程—岗位匹配诊断",
-    page_icon="🧭",
-    layout="wide",
-    initial_sidebar_state="expanded",
-)
+st.set_page_config(page_title="数途 · 高校数学专业数据诊断平台", page_icon="🎓", layout="wide")
+
+BLUE, DEEP = "#3978D5", "#142B48"
 
 CSS = """
 <style>
-  .block-container { padding-top: 1.2rem; padding-bottom: 3rem; max-width: 1240px; }
+  .block-container { padding-top: 1.1rem; padding-bottom: 3rem; max-width: 1360px; }
   #MainMenu, footer { visibility: hidden; }
   header[data-testid="stHeader"] { background: transparent; height: 0; }
-  [data-testid="stSidebarNav"] { display: none; }
-  [data-testid="stAppDeployButton"] { display: none; }
-  [data-testid="stDecoration"] { display: none; }
-
-  html, body, .stApp, [class*="st-"] {
-      font-family: "PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  [data-testid="stSidebarNav"], [data-testid="stAppDeployButton"], [data-testid="stDecoration"] { display:none; }
+  html, body, .stApp, [class*="st-"]{
+    font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
   }
-  .stApp { background: #F5F7FB; }
+  .stApp { background:#F5F7FA; }
 
-  /* ---------- hero ---------- */
-  .hero {
-      position: relative; overflow: hidden;
-      border-radius: 20px; padding: 24px 28px 22px;
-      background: linear-gradient(118deg,#1E3A8A 0%,#312E81 46%,#0E7490 100%);
-      color: #fff; box-shadow: 0 14px 34px rgba(30,58,138,.20);
+  [data-testid="stSidebar"]{ background:#142B48; border-right:none; }
+  [data-testid="stSidebar"] *{ color:#E6EDF7 !important; }
+  [data-testid="stSidebar"] .block-container{ padding-top:1.2rem; }
+  [data-testid="stSidebar"] [role="radiogroup"] label{
+    padding:9px 12px; border-radius:9px; margin-bottom:2px; transition:background .15s;
   }
-  .hero:after {
-      content:""; position:absolute; right:-70px; top:-90px; width:260px; height:260px;
-      border-radius:50%; background:rgba(255,255,255,.07);
+  [data-testid="stSidebar"] [role="radiogroup"] label:hover{ background:rgba(57,120,213,.18); }
+  [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked){
+    background:#3978D5; box-shadow:0 2px 8px rgba(57,120,213,.35);
   }
-  .hero .kicker { font-size: 11px; letter-spacing: 2.2px; opacity: .72; }
-  .hero h1 { font-size: 26px; line-height:1.3; margin: 7px 0 6px; font-weight: 700; letter-spacing:.3px; }
-  .hero p { margin: 0; font-size: 13px; line-height: 1.75; color: rgba(255,255,255,.82); max-width: 760px; }
-  .pills { display:flex; gap:8px; margin-top:14px; flex-wrap:wrap; }
-  .pill {
-      background: rgba(255,255,255,.13); border:1px solid rgba(255,255,255,.18);
-      border-radius: 999px; padding: 4px 12px; font-size: 11.5px; color:#fff;
-  }
+  .brand{ display:flex; align-items:center; gap:10px; padding:2px 4px 14px;
+          border-bottom:1px solid rgba(255,255,255,.10); margin-bottom:12px; }
+  .brand .logo{ width:36px;height:36px;border-radius:10px;background:#3978D5;
+                display:flex;align-items:center;justify-content:center;font-size:18px; }
+  .brand .t1{ font-size:16px;font-weight:700;letter-spacing:.5px; }
+  .brand .t2{ font-size:10.5px;opacity:.65;margin-top:2px; }
 
-  /* ---------- section title ---------- */
-  .sec { display:flex; align-items:baseline; gap:9px; margin: 2px 0 10px; }
-  .sec i { width:4px; height:14px; border-radius:2px; background:#4F46E5; display:block; }
-  .sec span { font-size: 15px; font-weight: 700; color:#0F172A; }
-  .sec em { font-style: normal; font-size: 11.5px; color:#94A3B8; }
+  .topbar{ display:flex; align-items:center; justify-content:space-between;
+           background:#fff; border:1px solid #E6EAF2; border-radius:12px;
+           padding:10px 16px; margin-bottom:14px; box-shadow:0 1px 2px rgba(16,24,40,.04); }
+  .topbar .chip{ background:#EEF3FB; color:#2C5FA8; border-radius:6px; padding:3px 10px;
+                 font-size:12px; margin-right:8px; }
+  .topbar .right{ font-size:12px; color:#94A3B8; }
 
-  /* ---------- kpi ---------- */
-  .kpi {
-      background:#fff; border:1px solid #E6EAF2; border-radius:16px;
-      padding:14px 17px 13px; height:100%;
-      box-shadow: 0 1px 2px rgba(16,24,40,.04);
-  }
-  .kpi .lbl { font-size:12px; color:#64748B; margin-bottom:6px; }
-  .kpi .val { font-size:28px; font-weight:700; color:#0F172A; line-height:1.05; letter-spacing:-.5px; }
-  .kpi .val small { font-size:13px; font-weight:600; color:#94A3B8; margin-left:2px; }
-  .kpi .sub { font-size:11px; color:#94A3B8; margin-top:6px; line-height:1.5; }
-  .kpi.a { border-top:3px solid #4F46E5; }
-  .kpi.b { border-top:3px solid #06B6D4; }
-  .kpi.c { border-top:3px solid #F59E0B; }
-  .kpi.d { border-top:3px solid #10B981; }
+  .card{ background:#fff;border:1px solid #E6EAF2;border-radius:12px;padding:14px 16px;
+         box-shadow:0 1px 3px rgba(16,24,40,.05); height:100%; }
+  .card h4{ margin:0 0 8px; font-size:13.5px; color:#0F172A; font-weight:700;
+            display:flex; justify-content:space-between; align-items:center; }
+  .card h4 span{ font-size:11.5px; color:#94A3B8; font-weight:400; }
 
-  /* ---------- job card ---------- */
-  .jobbox {
-      border:1px solid #E6EAF2; border-radius:14px; padding:14px 16px;
-      background: linear-gradient(180deg,#FFFFFF,#FAFBFE);
-  }
-  .jobbox h4 { margin:0 0 7px; font-size:15px; color:#0F172A; font-weight:700; }
-  .jobbox .meta { font-size:12px; color:#64748B; line-height:1.65; }
-  .jobbox .meta b { color:#1E3A8A; }
-  .chip { display:inline-block; padding:2px 9px; border-radius:999px; font-size:10.5px;
-          background:#EEF2FF; color:#3730A3; margin: 0 4px 4px 0; }
-  .chip.g { background:#ECFDF5; color:#047857; }
-  .chip.s { background:#F1F5F9; color:#475569; }
+  .kpi{ background:#fff;border:1px solid #E6EAF2;border-radius:12px;padding:14px 16px;
+        box-shadow:0 1px 3px rgba(16,24,40,.05); position:relative; }
+  .kpi .lbl{ font-size:12.5px;color:#64748B; }
+  .kpi .val{ font-size:27px;font-weight:700;color:#142B48;line-height:1.15;margin-top:3px;
+             font-variant-numeric:tabular-nums; }
+  .kpi .val small{ font-size:12.5px;color:#94A3B8;font-weight:600;margin-left:3px; }
+  .kpi .sub{ font-size:11.5px;color:#94A3B8;margin-top:4px; }
+  .kpi .ico{ position:absolute; right:14px; top:13px; width:32px;height:32px;border-radius:9px;
+             display:flex;align-items:center;justify-content:center;font-size:16px;background:#EEF3FB; }
 
-  .bar { height:8px; border-radius:999px; background:#EEF2FF; overflow:hidden; }
-  .bar > i { display:block; height:100%; border-radius:999px;
-             background:linear-gradient(90deg,#4F46E5,#06B6D4); }
+  .sec{ display:flex;align-items:center;gap:8px;margin:2px 0 10px; }
+  .sec i{ width:3px;height:14px;background:#3978D5;border-radius:2px;display:block; }
+  .sec span{ font-size:14.5px;font-weight:700;color:#142B48; }
+  .sec em{ font-style:normal;font-size:11.5px;color:#94A3B8; }
 
-  .note { font-size:11.5px; color:#64748B; line-height:1.7; }
-  .warnbox { background:#FFFBEB; border:1px solid #FDE68A; border-radius:12px;
-             padding:10px 14px; font-size:12px; color:#92400E; line-height:1.7; }
-  .okbox { background:#ECFDF5; border:1px solid #A7F3D0; border-radius:12px;
-           padding:10px 14px; font-size:12px; color:#065F46; line-height:1.7; }
-  .infobox { background:#EEF2FF; border:1px solid #C7D2FE; border-radius:12px;
-             padding:10px 14px; font-size:12px; color:#3730A3; line-height:1.7; }
-
-  /* ---------- gap table ---------- */
-  table.gap { width:100%; border-collapse:separate; border-spacing:0; font-size:12px;
-              background:#fff; border:1px solid #E6EAF2; border-radius:14px; overflow:hidden; }
-  table.gap th { background:#1E3A8A; color:#fff; font-weight:600; font-size:11px;
-                 padding:8px 10px; text-align:left; letter-spacing:.3px; }
-  table.gap td { padding:8px 10px; border-bottom:1px solid #F1F5F9; vertical-align:middle; }
-  table.gap tr:last-child td { border-bottom:none; }
-  table.gap tr:nth-child(even) td { background:#FCFDFF; }
-  table.gap td.c { text-align:center; }
-  .dot { display:inline-block; width:7px; height:7px; border-radius:50%;
-         background:#E2E8F0; margin-right:3px; }
-  .dot.on { background:#4F46E5; }
-  .mini { display:inline-block; width:52px; height:6px; border-radius:999px;
-          background:#EEF2FF; overflow:hidden; vertical-align:middle; margin-right:6px; }
-  .mini > i { display:block; height:100%; background:linear-gradient(90deg,#4F46E5,#06B6D4); }
-  .num { font-variant-numeric: tabular-nums; color:#334155; }
-  .src { font-size:10px; color:#94A3B8; line-height:1.4; }
-  .dim { font-weight:600; color:#0F172A; font-size:11.5px; }
-
-  /* ---------- path grid ---------- */
-  .pgrid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-
-  /* ---------- path ---------- */
-  .pcard { position:relative; border:1px solid #E6EAF2; border-radius:14px;
-           padding:12px 15px; background:#fff; margin-bottom:0; min-height:62px; }
-  .pcard .term { display:inline-block; min-width:52px; text-align:center; font-size:10.5px;
-                 font-weight:700; color:#fff; background:#1E3A8A; border-radius:6px;
-                 padding:2px 7px; margin-right:8px; }
-  .pcard .cname { font-weight:700; font-size:13.5px; color:#0F172A; }
-  .pcard .why { font-size:11px; color:#94A3B8; margin-top:5px; }
-  .pcard .gain { position:absolute; right:14px; top:12px; font-size:12px; font-weight:700;
-                 color:#059669; background:#ECFDF5; border-radius:8px; padding:3px 9px; }
-
-  /* ---------- widgets ---------- */
-  .stButton > button, .stDownloadButton > button {
-      border-radius: 10px; border:1px solid #E2E8F0; font-weight: 600; font-size: 12.5px;
-      padding: .38rem .7rem; background:#fff; color:#0F172A; transition: all .15s ease;
-  }
-  .stButton > button:hover, .stDownloadButton > button:hover {
-      border-color:#4F46E5; color:#3730A3; box-shadow:0 2px 10px rgba(79,70,229,.12);
-  }
-  div[data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; border:1px solid #E6EAF2; }
-  [data-testid="stSidebar"] { background:#fff; border-right:1px solid #E6EAF2; }
-  [data-testid="stSidebar"] .block-container { padding-top: 1.1rem; }
+  table.dt{ width:100%;border-collapse:separate;border-spacing:0;font-size:12px;
+            background:#fff;border:1px solid #E6EAF2;border-radius:10px;overflow:hidden; }
+  table.dt th{ background:#F4F7FC;color:#475569;font-weight:600;font-size:11.5px;
+               padding:7px 9px;text-align:left;border-bottom:1px solid #E6EAF2; }
+  table.dt td{ padding:6px 9px;border-bottom:1px solid #F1F5F9;vertical-align:middle; }
+  table.dt tr:last-child td{ border-bottom:none; }
+  table.dt td.c{ text-align:center; }
+  .cellbar{ display:inline-block;height:6px;border-radius:99px;background:#3978D5;
+            vertical-align:middle;margin-right:6px; }
+  .tag{ display:inline-block;padding:2px 9px;border-radius:99px;font-size:10.5px;
+        background:#EEF3FB;color:#2C5FA8; }
+  .note{ font-size:11.5px;color:#64748B;line-height:1.7; }
+  .infobox{ background:#EEF3FB;border:1px solid #CFE0F5;border-radius:10px;padding:10px 14px;
+            font-size:12px;color:#2C5FA8;line-height:1.7; }
+  .warnbox{ background:#FFF8EC;border:1px solid #FBE2BF;border-radius:10px;padding:10px 14px;
+            font-size:12px;color:#8A5A15;line-height:1.7; }
+  .okbox{ background:#F0F9F2;border:1px solid #CBE7D3;border-radius:10px;padding:10px 14px;
+          font-size:12px;color:#2F6B41;line-height:1.7; }
+  .concl{ font-size:12.5px;color:#334155;line-height:1.9; }
+  .concl b{ color:#142B48; }
+  .stButton>button,.stDownloadButton>button{ border-radius:8px;border:1px solid #D7DFEA;
+      font-size:12.5px;font-weight:600;padding:.4rem .8rem;background:#fff;color:#142B48; }
+  .stButton>button:hover,.stDownloadButton>button:hover{ border-color:#3978D5;color:#3978D5; }
+  div[data-testid="stDataFrame"]{ border-radius:10px;overflow:hidden;border:1px solid #E6EAF2; }
+  div[data-testid="stPlotlyChart"]{ background:#fff;border:1px solid #E6EAF2;border-radius:10px;
+      padding:4px 6px 2px; box-shadow:0 1px 3px rgba(16,24,40,.05); }
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
 
 
-# ----------------------------------------------------------------------------
-# 计算引擎
-# ----------------------------------------------------------------------------
+# ---------------------------------------------------------------- 引擎
 def dim_coverage(selected: list[str]) -> dict[str, float]:
-    """每个能力维度的课程覆盖度，0—1。"""
     sel = [COURSE_BY_NAME[n] for n in selected if n in COURSE_BY_NAME]
     out: dict[str, float] = {}
     for k in DIM_KEYS:
@@ -192,49 +133,34 @@ def dim_coverage(selected: list[str]) -> dict[str, float]:
     return out
 
 
-def overall_coverage(cov: dict[str, float], demand: dict[str, int]) -> float:
-    w = sum(demand[k] for k in DIM_KEYS)
-    if not w:
-        return 0.0
-    return sum(demand[k] * cov[k] for k in DIM_KEYS) / w
+def match_score(cov: dict[str, float], demand: dict) -> float:
+    w = demand_weight(demand)
+    return sum(w[k] * cov[k] for k in DIM_KEYS)
 
 
-def gap_frame(selected: list[str], cov: dict[str, float], demand: dict[str, int]) -> pd.DataFrame:
+def course_match(course: dict, demand: dict) -> float:
+    w = demand_weight(demand)
+    return sum(w[k] * (course[k] / 3) for k in DIM_KEYS)
+
+
+def gap_table(selected: list[str], cov: dict[str, float], demand: dict) -> pd.DataFrame:
     rows = []
     for k in DIM_KEYS:
-        need = demand[k]
+        basis = sorted([n for n in selected if COURSE_BY_NAME[n][k] > 0],
+                       key=lambda n: -COURSE_BY_NAME[n][k])[:2]
         cover3 = round(cov[k] * 3, 2)
-        basis = [n for n in selected if COURSE_BY_NAME[n][k] > 0]
-        basis = sorted(basis, key=lambda n: -COURSE_BY_NAME[n][k])[:2]
-        rows.append({
-            "能力维度": DIM_NAME[k],
-            "岗位需求": need,
-            "课程覆盖": cover3,
-            "缺口": max(round(need - cover3, 2), 0.0),
-            "覆盖来源": "、".join(basis) if basis else "暂无课程覆盖",
-        })
-    return pd.DataFrame(rows).sort_values(["缺口", "岗位需求"],
-                                          ascending=False).reset_index(drop=True)
+        rows.append({"能力维度": DIM_NAME[k], "岗位需求": demand[k], "课程覆盖": cover3,
+                     "缺口": max(round(demand[k] - cover3, 2), 0.0),
+                     "覆盖来源": "、".join(basis) if basis else "暂无课程覆盖"})
+    return pd.DataFrame(rows).sort_values(["缺口", "岗位需求"], ascending=False).reset_index(drop=True)
 
 
-def suggest_action(dim: str, gap: float, coverage3: float) -> str:
-    """启发式建议动作：只作为讨论起点，不替代院系判断。"""
-    has_course = any(c[dim] >= 2 for c in COURSES)
-    if not has_course and gap > 0.8:
-        return "新增课程"
-    if coverage3 < 1.0 and gap > 0.8:
-        return "强化实践"
-    if gap > 0.5:
-        return "写入目标"
-    return "保持"
+def _delta(selected: list[str], course: str, demand: dict) -> float:
+    return (match_score(dim_coverage(selected + [course]), demand)
+            - match_score(dim_coverage(selected), demand))
 
 
-def _delta(selected: list[str], course: str, demand: dict[str, int]) -> float:
-    return (overall_coverage(dim_coverage(selected + [course]), demand)
-            - overall_coverage(dim_coverage(selected), demand))
-
-
-def plan_path(selected: list[str], demand: dict[str, int], start_term: int) -> tuple[list[dict], float]:
+def plan_path(selected: list[str], demand: dict, start_term: int) -> tuple[list[dict], float]:
     cap = CONFIG["max_courses_per_term"]
     chosen = list(selected)
     rows: list[dict] = []
@@ -243,161 +169,459 @@ def plan_path(selected: list[str], demand: dict[str, int], start_term: int) -> t
                 if c["name"] not in chosen and max(c["term"], start_term) == t]
         pool.sort(key=lambda n: -_delta(chosen, n, demand))
         for name in pool[:cap]:
-            before = overall_coverage(dim_coverage(chosen), demand)
+            before = match_score(dim_coverage(chosen), demand)
             chosen.append(name)
-            after = overall_coverage(dim_coverage(chosen), demand)
+            after = match_score(dim_coverage(chosen), demand)
             if after - before <= 1e-6:
                 continue
-            fixed = [DIM_NAME[k] for k in DIM_KEYS
-                     if COURSE_BY_NAME[name][k] > 0 and demand[k] > 0]
-            rows.append({
-                "学期": TERM_LABELS[t], "课程": name,
-                "学分": COURSE_BY_NAME[name]["credits"],
-                "类别": COURSE_BY_NAME[name]["category"],
-                "提升": round((after - before) * 100, 1),
-                "累计": round(after * 100, 1),
-                "补齐的能力": "、".join(fixed) if fixed else "—",
-            })
-    return rows, overall_coverage(dim_coverage(chosen), demand)
+            fixed = [DIM_NAME[k] for k in DIM_KEYS if COURSE_BY_NAME[name][k] > 0 and demand[k] > 0]
+            rows.append({"学期": TERM_LABELS[t], "课程": name,
+                         "学分": COURSE_BY_NAME[name]["credits"],
+                         "提升": round((after - before) * 100, 1),
+                         "累计": round(after * 100, 1),
+                         "补齐的能力": "、".join(fixed) if fixed else "—"})
+    return rows, match_score(dim_coverage(chosen), demand)
 
 
-# ----------------------------------------------------------------------------
-# 图形
-# ----------------------------------------------------------------------------
-PLOT_FONT = dict(family="PingFang SC, Microsoft YaHei, Noto Sans SC, sans-serif",
-                 size=11.5, color="#334155")
+# ---------------------------------------------------------------- 图表
+PLOT_FONT = dict(family="PingFang SC, Microsoft YaHei, sans-serif", size=11, color="#334155")
 
 
-def fig_radar(demand: dict[str, int], cov: dict[str, float]) -> go.Figure:
+def fig_donut(labels, values, colors, center) -> go.Figure:
+    fig = go.Figure(go.Pie(labels=labels, values=values, hole=.62, sort=False,
+                           marker=dict(colors=colors, line=dict(color="#fff", width=2)),
+                           textinfo="none", hovertemplate="%{label}：%{value}<extra></extra>"))
+    fig.add_annotation(text=center, showarrow=False, font=dict(size=17, color="#142B48"))
+    fig.update_layout(height=190, margin=dict(l=2, r=2, t=2, b=2), showlegend=False,
+                      paper_bgcolor="rgba(0,0,0,0)", font=PLOT_FONT)
+    return fig
+
+
+def fig_cat_demand() -> go.Figure:
+    fig = go.Figure()
+    for cid, cname, color, _ in CATEGORIES:
+        d = cat_demand(cid)
+        fig.add_trace(go.Bar(x=[DIM_NAME[k] for k in DIM_KEYS], y=[round(d[k], 2) for k in DIM_KEYS],
+                             name=cname, marker_color=color,
+                             hovertemplate="%{x} · " + cname + " %{y:.2f}<extra></extra>"))
+    fig.update_layout(barmode="group", height=250, margin=dict(l=2, r=2, t=8, b=62),
+                      paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=PLOT_FONT,
+                      yaxis=dict(range=[0, 3], gridcolor="#EEF1F6"),
+                      xaxis=dict(tickfont=dict(size=9.5)),
+                      legend=dict(orientation="h", y=-0.28, x=0, font=dict(size=9)))
+    return fig
+
+
+def fig_radar(cov: dict[str, float], demand: dict) -> go.Figure:
     labels = [DIM_NAME[k] for k in DIM_KEYS]
-    need = [demand[k] for k in DIM_KEYS]
+    need = [float(demand[k]) for k in DIM_KEYS]
     have = [round(cov[k] * 3, 2) for k in DIM_KEYS]
     fig = go.Figure()
-    fig.add_trace(go.Scatterpolar(
-        r=need + [need[0]], theta=labels + [labels[0]], fill="toself", name="岗位需求",
-        line=dict(color="#4F46E5", width=2), fillcolor="rgba(79,70,229,0.08)",
-        hovertemplate="%{theta}<br>岗位需求 %{r:.1f}<extra></extra>"))
-    fig.add_trace(go.Scatterpolar(
-        r=have + [have[0]], theta=labels + [labels[0]], fill="toself", name="课程覆盖",
-        line=dict(color="#06B6D4", width=2), fillcolor="rgba(6,182,212,0.18)",
-        hovertemplate="%{theta}<br>课程覆盖 %{r:.2f}<extra></extra>"))
-    fig.update_layout(
-        height=400, margin=dict(l=92, r=92, t=30, b=44),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=PLOT_FONT,
-        polar=dict(
-            bgcolor="rgba(0,0,0,0)",
-            radialaxis=dict(range=[0, 3], tickvals=[1, 2, 3],
-                            tickfont=dict(size=9, color="#B0B8C8"),
-                            gridcolor="#EDF1F7", linecolor="#EDF1F7", showline=False),
-            angularaxis=dict(gridcolor="#EDF1F7", linecolor="#EDF1F7",
-                             tickfont=dict(size=10.5, color="#334155")),
-        ),
-        legend=dict(orientation="h", y=-0.12, x=0.5, xanchor="center", font=dict(size=11)),
-    )
+    fig.add_trace(go.Scatterpolar(r=need + [need[0]], theta=labels + [labels[0]], fill="toself",
+                                  name="岗位需求", line=dict(color=DEEP, width=1.6),
+                                  fillcolor="rgba(20,43,72,.07)"))
+    fig.add_trace(go.Scatterpolar(r=have + [have[0]], theta=labels + [labels[0]], fill="toself",
+                                  name="课程覆盖", line=dict(color=BLUE, width=2),
+                                  fillcolor="rgba(57,120,213,.20)"))
+    fig.update_layout(height=290, margin=dict(l=58, r=58, t=12, b=24),
+                      paper_bgcolor="rgba(0,0,0,0)", font=PLOT_FONT,
+                      polar=dict(bgcolor="rgba(0,0,0,0)",
+                                 radialaxis=dict(range=[0, 3], tickvals=[1, 2, 3],
+                                                 tickfont=dict(size=8.5, color="#B0B8C8"),
+                                                 gridcolor="#EDF1F7", showline=False),
+                                 angularaxis=dict(gridcolor="#EDF1F7",
+                                                  tickfont=dict(size=9.5, color="#334155"))),
+                      legend=dict(orientation="h", y=-0.10, x=.5, xanchor="center",
+                                  font=dict(size=9.5)))
     return fig
 
 
-def fig_gap(demand: dict[str, int], cov: dict[str, float]) -> go.Figure:
-    names = [DIM_NAME[k] for k in DIM_KEYS]
-    fig = go.Figure()
-    fig.add_trace(go.Bar(y=names, x=[demand[k] for k in DIM_KEYS], orientation="h",
-                         name="岗位需求", marker=dict(color="#E0E7FF"),
-                         hovertemplate="%{y} 需求 %{x}<extra></extra>"))
-    fig.add_trace(go.Bar(y=names, x=[round(cov[k] * 3, 2) for k in DIM_KEYS], orientation="h",
-                         name="课程覆盖", marker=dict(color="#4F46E5"),
-                         hovertemplate="%{y} 覆盖 %{x:.2f}<extra></extra>"))
-    fig.update_layout(
-        barmode="overlay", height=330, margin=dict(l=6, r=16, t=26, b=10),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=PLOT_FONT,
-        xaxis=dict(range=[0, 3], gridcolor="#EEF1F6", zeroline=False),
-        yaxis=dict(autorange="reversed", gridcolor="rgba(0,0,0,0)"),
-        legend=dict(orientation="h", y=1.12, x=0, font=dict(size=11)),
-    )
-    return fig
-
-
-def fig_heatmap() -> go.Figure:
-    z = [[COURSE_BY_NAME[n][k] for n in COURSE_ORDER] for k in DIM_KEYS]
-    fig = go.Figure(go.Heatmap(
-        z=z,
-        x=[f"{COURSE_BY_NAME[n]['term_label']} {n}" for n in COURSE_ORDER],
-        y=[DIM_NAME[k] for k in DIM_KEYS],
-        colorscale=[[0, "#F8FAFC"], [0.34, "#C7D2FE"], [0.67, "#818CF8"], [1, "#3730A3"]],
-        zmin=0, zmax=3, xgap=2, ygap=2,
-        colorbar=dict(title=dict(text="编码", font=dict(size=10)), thickness=9, len=.8,
-                      tickvals=[0, 1, 2, 3], tickfont=dict(size=9.5)),
-        hovertemplate="%{x}<br>%{y}：覆盖等级 %{z}<extra></extra>",
-    ))
-    fig.update_layout(
-        height=400, margin=dict(l=6, r=6, t=10, b=6),
-        paper_bgcolor="rgba(0,0,0,0)", plot_bgcolor="rgba(0,0,0,0)", font=PLOT_FONT,
-        xaxis=dict(tickangle=-55, tickfont=dict(size=8.5), automargin=True),
-        yaxis=dict(tickfont=dict(size=10.5), automargin=True),
-    )
-    return fig
-
-
-# ----------------------------------------------------------------------------
-# UI 组件
-# ----------------------------------------------------------------------------
-def hero(kicker: str, title: str, desc: str, pills: list[str]):
-    st.markdown(
-        f'<div class="hero"><div class="kicker">{kicker}</div><h1>{title}</h1>'
-        f'<p>{desc}</p><div class="pills">'
-        + "".join(f'<span class="pill">{p}</span>' for p in pills)
-        + "</div></div>", unsafe_allow_html=True)
-
-
+# ---------------------------------------------------------------- 组件
 def sec(title: str, hint: str = ""):
-    hint_html = f"<em>{hint}</em>" if hint else ""
-    st.markdown(f'<div class="sec"><i></i><span>{title}</span>{hint_html}</div>',
+    st.markdown(f'<div class="sec"><i></i><span>{title}</span><em>{hint}</em></div>',
                 unsafe_allow_html=True)
 
 
-def kpi(label: str, value: str, suffix: str, sub: str, kind: str = "a"):
-    st.markdown(
-        f'<div class="kpi {kind}"><div class="lbl">{label}</div>'
-        f'<div class="val">{value}<small>{suffix}</small></div>'
-        f'<div class="sub">{sub}</div></div>', unsafe_allow_html=True)
+def kpi(label, value, suffix, sub, icon="📘"):
+    st.markdown(f'<div class="kpi"><div class="ico">{icon}</div><div class="lbl">{label}</div>'
+                f'<div class="val">{value}<small>{suffix}</small></div>'
+                f'<div class="sub">{sub}</div></div>', unsafe_allow_html=True)
 
 
-def job_card(job: dict):
-    chips = [f'<span class="chip">{job["direction"]}</span>',
-             f'<span class="chip s">{job["city"]}</span>',
-             f'<span class="chip s">{job["degree"]}</span>']
-    if job["degree"] == "本科":
-        chips.append('<span class="chip g">本科可报</span>')
+def card_open(title, hint=""):
+    st.markdown(f'<div class="card"><h4>{title}<span>{hint}</span></h4>', unsafe_allow_html=True)
+
+
+def card_close():
+    st.markdown("</div>", unsafe_allow_html=True)
+
+
+def topbar(subtitle=""):
     st.markdown(
-        f'<div class="jobbox"><h4>{job["name"]}</h4>'
-        f'<div style="margin-bottom:7px">{"".join(chips)}</div>'
-        f'<div class="meta">月薪估算 <b>{job["salary"][0]}–{job["salary"][1]}k</b>'
-        f'（按报告 4.9 年薪区间折算）<br>{job["note"]}</div></div>',
+        f'<div class="topbar"><div><span class="chip">北京理工大学</span>'
+        f'<span class="chip">数学与应用数学</span>'
+        f'<span style="font-size:12.5px;color:#64748B">{subtitle}</span></div>'
+        f'<div class="right">数据更新 {date.today().isoformat()}　｜　指标版本 {VERSION}</div></div>',
         unsafe_allow_html=True)
 
 
-def gap_table_html(df: pd.DataFrame, last_col: str = "覆盖来源（Top2 课程）") -> str:
+def matrix_html(rows: list[str]) -> str:
+    head = "".join(f"<th class='c'>{CAT_NAME[c]}</th>" for c, *_ in CATEGORIES)
     body = []
-    for _, r in df.iterrows():
-        dots = "".join(f'<span class="dot{" on" if i < r["岗位需求"] else ""}"></span>'
-                       for i in range(3))
-        gap = r["缺口"]
-        color = "#059669" if gap <= 0.5 else ("#D97706" if gap <= 1.2 else "#DC2626")
+    for name in rows:
+        c = COURSE_BY_NAME[name]
+        cells = []
+        for cid, *_ in CATEGORIES:
+            v = course_match(c, cat_demand(cid))
+            cells.append(f'<td class="c" style="background:rgba(57,120,213,{0.10 + 0.80 * v:.2f});'
+                         f'color:{"#fff" if v > .55 else "#142B48"}">{v:.2f}</td>')
+        body.append(f'<tr><td style="font-size:11.5px">{c["term_label"]} · {name}</td>'
+                    f'{"".join(cells)}</tr>')
+    return (f'<table class="dt"><thead><tr><th>课程</th>{head}</tr></thead>'
+            f'<tbody>{"".join(body)}</tbody></table>')
+
+
+def donut_legend(items) -> str:
+    total = sum(v for _, v, _ in items) or 1
+    rows = "".join(
+        f'<tr><td style="width:14px"><span style="display:inline-block;width:9px;height:9px;'
+        f'border-radius:2px;background:{col}"></span></td>'
+        f'<td style="font-size:11.5px">{name}</td>'
+        f'<td class="c" style="font-size:11.5px;color:#64748B">{v}</td>'
+        f'<td class="c" style="font-size:11px;color:#94A3B8">{v / total * 100:.1f}%</td></tr>'
+        for name, v, col in items)
+    return (f'<table class="dt" style="border:none;margin-top:0"><tbody>{rows}</tbody></table>')
+
+
+# ---------------------------------------------------------------- 1 驾驶舱
+def page_dashboard():
+    topbar("数据驾驶舱")
+
+    sel = st.session_state.get("courses") or preset_courses(6)
+    cov = dim_coverage(sel)
+    dept_demand = {k: sum(cat_demand(c)[k] for c, *_ in CATEGORIES) / len(CATEGORIES)
+                   for k in DIM_KEYS}
+    overall = match_score(cov, dept_demand)
+    ok = sum(1 for c, *_ in CATEGORIES if match_score(cov, cat_demand(c)) >= .6)
+
+    c1, c2, c3, c4 = st.columns(4, gap="small")
+    with c1:
+        kpi("课程总数", f"{len(COURSES)}", "门", f"{len(COURSE_CATEGORIES)} 个类别", "🎓")
+    with c2:
+        kpi("岗位样本", f"{len(JOBS)}", "个", f"{len(CATEGORIES)} 个方向", "💼")
+    with c3:
+        kpi("技能标签", f"{len(DIM_KEYS)}", "个", "数学 → 统计 → 编程 → 业务", "🧩")
+    with c4:
+        kpi("岗位匹配度", f"{overall * 100:.1f}", "%", f"{ok}/{len(CATEGORIES)} 个方向 ≥60%", "📊")
+
+    st.write("")
+    col1, col2, col3 = st.columns([1, 1, 1.3], gap="small")
+    with col1:
+        sec("岗位需求分布", "按方向")
+        st.plotly_chart(fig_donut([CAT_NAME[c] for c, *_ in CATEGORIES],
+                                  [sum(1 for j in JOBS if j["cat"] == c) for c, *_ in CATEGORIES],
+                                  [CAT_COLOR[c] for c, *_ in CATEGORIES], f"{len(JOBS)} 个"),
+                        **W, config={"displayModeBar": False})
+        st.markdown(donut_legend([(CAT_NAME[c], sum(1 for j in JOBS if j["cat"] == c),
+                                   CAT_COLOR[c]) for c, *_ in CATEGORIES]), unsafe_allow_html=True)
+    with col2:
+        sec("课程类别分布", f"{len(COURSES)} 门")
+        cnt = [sum(1 for c in COURSES if c["category"] == cat) for cat in COURSE_CATEGORIES]
+        st.plotly_chart(fig_donut(COURSE_CATEGORIES, cnt,
+                                  ["#3978D5", "#1FA8A8", "#7C6BD6", "#E0954A", "#5B8C5A"],
+                                  f"{len(COURSES)} 门"), **W, config={"displayModeBar": False})
+        st.markdown(donut_legend([(cat, sum(1 for c in COURSES if c["category"] == cat), col)
+                                  for cat, col in zip(COURSE_CATEGORIES,
+                                  ["#3978D5", "#1FA8A8", "#7C6BD6", "#E0954A", "#5B8C5A"])]),
+                    unsafe_allow_html=True)
+    with col3:
+        sec("各方向能力需求", "0—3 分制")
+        st.plotly_chart(fig_cat_demand(), **W, config={"displayModeBar": False})
+
+    st.write("")
+    left, mid, right = st.columns([1.4, 1, 1], gap="small")
+    with left:
+        sec("课程 × 岗位匹配矩阵", "M = Σ w·c")
+        top = sorted(COURSE_ORDER, key=lambda n: -course_match(COURSE_BY_NAME[n], dept_demand))[:8]
+        st.markdown(matrix_html(top), unsafe_allow_html=True)
+        st.markdown('<div class="note" style="margin-top:6px">颜色越深 = 这门课对该方向技能需求的贡献越大。</div>',
+                    unsafe_allow_html=True)
+    with mid:
+        sec("专业能力雷达", "覆盖 vs 需求")
+        st.plotly_chart(fig_radar(cov, dept_demand), **W, config={"displayModeBar": False})
+    with right:
+        sec("诊断结论", "自动生成")
+        gaps = gap_table(sel, cov, dept_demand)
+        best = gaps.sort_values("缺口").iloc[0]
+        worst = gaps.iloc[0]
+        st.markdown(
+            f'<div class="concl">'
+            f'✔ 课程体系与岗位需求整体匹配度 <b>{overall * 100:.1f}%</b>，'
+            f'{"处于良好水平" if overall >= .7 else "仍有提升空间"}。<br>'
+            f'✔ 覆盖最充分的是 <b>{best["能力维度"]}</b>（{best["课程覆盖"]:.1f}/3）；'
+            f'最薄弱的是 <b>{worst["能力维度"]}</b>（缺口 {worst["缺口"]:.2f}）。<br>'
+            f'✔ 建议优先补强 <b>{worst["能力维度"]}</b>：'
+            f'{"新增课程或模块" if worst["课程覆盖"] < 1 else "强化实践环节"}。</div>',
+            unsafe_allow_html=True)
+        st.write("")
+        st.caption("完整报告请到「诊断报告中心」生成并下载。")
+
+
+# ---------------------------------------------------------------- 2 课程管理
+def page_courses():
+    topbar("课程体系管理")
+    sec("课程库", f"{len(COURSES)} 门 · 可编辑")
+
+    df = pd.DataFrame([{
+        "课程名称": c["name"], "课程类别": c["category"], "学分": c["credits"],
+        "核心知识点": c["knowledge"], "学期": c["term_label"],
+        **{DIM_NAME[k]: c[k] for k in DIM_KEYS},
+    } for c in COURSES])
+
+    up = st.file_uploader("Excel / CSV 批量导入（列名与下表一致）", type=["csv", "xlsx"],
+                          label_visibility="collapsed")
+    if up is not None:
+        try:
+            new = pd.read_excel(up) if up.name.endswith("xlsx") else pd.read_csv(up)
+            st.success(f"已读取 {len(new)} 行、{len(new.columns)} 列，可对照下表核对字段。")
+            with st.expander("查看导入内容"):
+                st.dataframe(new.head(15), **W)
+        except Exception as exc:  # noqa: BLE001
+            st.error(f"读取失败：{exc}")
+
+    st.data_editor(
+        df, num_rows="dynamic", hide_index=True, height=420, **W,
+        column_config={
+            "课程名称": st.column_config.TextColumn(width=170),
+            "课程类别": st.column_config.SelectboxColumn(options=COURSE_CATEGORIES, width=105),
+            "学分": st.column_config.NumberColumn(min_value=.5, max_value=12, step=.5, width=65),
+            "核心知识点": st.column_config.TextColumn(width=180),
+            "学期": st.column_config.TextColumn(width=72, disabled=True),
+            **{DIM_NAME[k]: st.column_config.NumberColumn(min_value=0, max_value=3, step=1, width=58)
+               for k in DIM_KEYS},
+        })
+    st.caption("能力编码 0—3：0 未发现覆盖 / 1 间接涉及 / 2 有明确教学内容 / 3 明确教学且含实践训练。"
+               "表格内增删改在本次会话内生效；正式版本请把改动写回 data.py 并提交。")
+
+    a, b, c = st.columns([1, 1, 2], gap="small")
+    with a:
+        st.download_button("⬇ 导出课程库", df.to_csv(index=False).encode("utf-8-sig"),
+                           file_name="课程库.csv", mime="text/csv", **W)
+    with c:
+        st.markdown(f'<div class="note" style="padding-top:8px">共 {len(df)} 门 · '
+                    f'{df["学分"].sum():.1f} 学分 · 覆盖 {df["课程类别"].nunique()} 个类别</div>',
+                    unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- 3 岗位库
+def page_jobs():
+    topbar("就业岗位数据库")
+    sec("岗位库", f"{len(JOBS)} 个 · {len(CATEGORIES)} 类方向")
+
+    cols = st.columns(len(CATEGORIES))
+    for col, (cid, cname, color, desc) in zip(cols, CATEGORIES):
+        with col:
+            n = sum(1 for j in JOBS if j["cat"] == cid)
+            st.markdown(f'<div class="kpi" style="border-top:3px solid {color}">'
+                        f'<div class="lbl">{cname}</div><div class="val">{n}<small>个</small></div>'
+                        f'<div class="sub">{desc}</div></div>', unsafe_allow_html=True)
+
+    st.write("")
+    body = []
+    for j in JOBS:
+        w = demand_weight(j["demand"])
+        top = sorted(w.items(), key=lambda x: -x[1])[:3]
+        skills = "、".join(f"{DIM_NAME[k]} {v * 100:.0f}%" for k, v in top if v > 0)
         body.append(
-            f'<tr><td class="dim">{r["能力维度"]}</td>'
-            f'<td class="c">{dots}</td>'
-            f'<td><span class="mini"><i style="width:{min(r["课程覆盖"] / 3 * 100, 100):.0f}%"></i></span>'
-            f'<span class="num">{r["课程覆盖"]:.2f}</span></td>'
-            f'<td class="c"><span class="num" style="color:{color};font-weight:700">{gap:.2f}</span></td>'
-            f'<td class="src">{r["覆盖来源"]}</td></tr>')
-    return ('<table class="gap">'
-            '<colgroup><col style="width:19%"><col style="width:13%"><col style="width:19%">'
-            '<col style="width:11%"><col style="width:38%"></colgroup>'
-            '<thead><tr><th>能力维度</th><th class="c">需求</th>'
-            '<th>覆盖</th><th class="c">缺口</th>'
-            f'<th>{last_col}</th></tr></thead><tbody>{"".join(body)}</tbody></table>')
+            f'<tr><td><b>{j["name"]}</b></td>'
+            f'<td><span class="tag" style="background:{CAT_COLOR[j["cat"]]}1f;color:{CAT_COLOR[j["cat"]]}">'
+            f'{CAT_NAME[j["cat"]]}</span></td>'
+            f'<td class="c">{j["city"]}</td><td class="c">{j["degree"]}</td>'
+            f'<td class="c">{j["salary"][0]}–{j["salary"][1]}k</td>'
+            f'<td style="font-size:11px;color:#475569">{skills}</td></tr>')
+    st.markdown('<table class="dt"><thead><tr><th>岗位</th><th>方向</th><th class="c">城市</th>'
+                '<th class="c">学历</th><th class="c">月薪估算</th><th>核心技能（权重）</th>'
+                f'</tr></thead><tbody>{"".join(body)}</tbody></table>', unsafe_allow_html=True)
+
+    st.write("")
+    left, right = st.columns([1, 1], gap="small")
+    with left:
+        sec("技能权重明细", "全部岗位平均")
+        base = {k: sum(j["demand"][k] for j in JOBS) / len(JOBS) for k in DIM_KEYS}
+        w = demand_weight(base)
+        bars = "".join(
+            f'<tr><td style="width:26%">{DIM_NAME[k]}</td><td style="width:54%">'
+            f'<span class="cellbar" style="width:{w[k] * 100:.0f}%"></span></td>'
+            f'<td class="c">{w[k] * 100:.1f}%</td></tr>' for k in DIM_KEYS)
+        st.markdown(f'<table class="dt" style="border:none"><tbody>{bars}</tbody></table>',
+                    unsafe_allow_html=True)
+    with right:
+        sec("数据口径", "写进报告时可直接引用")
+        st.markdown('<div class="note">· 技能权重由岗位描述中的技能词频次与岗位类别重要性初判，'
+                    '归一化后用于 M<sub>j</sub> = Σ w·c。<br>'
+                    '· 薪资为按行业门类折算的估算区间，不是招聘公告披露值。<br>'
+                    f'· {DATA_NOTE}。</div>', unsafe_allow_html=True)
+        st.write("")
+        st.download_button("⬇ 导出岗位库",
+                           pd.DataFrame([{"岗位": j["name"], "方向": CAT_NAME[j["cat"]],
+                                          "城市": j["city"], "学历": j["degree"],
+                                          **{DIM_NAME[k]: j["demand"][k] for k in DIM_KEYS}}
+                                         for j in JOBS]).to_csv(index=False).encode("utf-8-sig"),
+                           file_name="岗位库.csv", mime="text/csv", **W)
 
 
-def build_report_html(job, selected, cov, demand, score, gaps, path, final_score) -> str:
+# ---------------------------------------------------------------- 4 匹配诊断
+def page_match():
+    topbar("智能匹配诊断")
+    sec("学生个体诊断", "选课 → 选岗 → 看结果")
+
+    if "courses" not in st.session_state:
+        st.session_state["courses"] = preset_courses(5)
+
+    left, right = st.columns([1.25, 1], gap="small")
+    with left:
+        cols = st.columns(4)
+        for col, (label, term) in zip(cols, PRESETS.items()):
+            with col:
+                if st.button(label, key=f"p{term}", **W):
+                    st.session_state["courses"] = preset_courses(term)
+                    st.rerun()
+        sel = st.multiselect("已修课程", COURSE_ORDER, key="courses",
+                             format_func=lambda n: f"{COURSE_BY_NAME[n]['term_label']} · {n}",
+                             label_visibility="collapsed", placeholder="搜索或选择课程…")
+        tc = sum(COURSE_BY_NAME[n]["credits"] for n in sel)
+        last = max([COURSE_BY_NAME[n]["term"] for n in sel], default=0)
+        st.markdown(f'<div class="note">已选 <b>{len(sel)}</b> 门 · <b>{tc:g}</b> 学分 · '
+                    f'最近学期 <b>{TERM_LABELS.get(last, "—")}</b></div>', unsafe_allow_html=True)
+    with right:
+        job = next(j for j in JOBS if j["name"] == st.selectbox("目标岗位", [j["name"] for j in JOBS]))
+        st.markdown(f'<div class="card" style="padding:11px 13px">'
+                    f'<span class="tag" style="background:{CAT_COLOR[job["cat"]]}1f;'
+                    f'color:{CAT_COLOR[job["cat"]]}">{CAT_NAME[job["cat"]]}</span> '
+                    f'<span class="tag">{job["city"]}</span> <span class="tag">{job["degree"]}</span>'
+                    f'<div class="note" style="margin-top:7px">月薪估算 <b>{job["salary"][0]}–'
+                    f'{job["salary"][1]}k</b><br>{job["note"]}</div></div>', unsafe_allow_html=True)
+
+    if not sel:
+        st.markdown('<div class="warnbox">先选几门课，或点上面的学期按钮一键预填。</div>',
+                    unsafe_allow_html=True)
+        return
+
+    demand = job["demand"]
+    cov = dim_coverage(sel)
+    score = match_score(cov, demand)
+    gaps = gap_table(sel, cov, demand)
+
+    st.write("")
+    c1, c2, c3, c4 = st.columns(4, gap="small")
+    with c1:
+        kpi("岗位匹配度", f"{score * 100:.1f}", "%", job["name"], "🎯")
+    with c2:
+        kpi("明显缺口", f"{int((gaps['缺口'] > .5).sum())}", "项", "缺口 > 0.5", "⚠️")
+    with c3:
+        best = gaps.sort_values("缺口").iloc[0]
+        kpi("覆盖最好", f"{best['课程覆盖']:.1f}", "/ 3", best["能力维度"], "✅")
+    with c4:
+        kpi("已修学分", f"{tc:g}", "", f"{len(sel)} 门课程", "📚")
+
+    st.write("")
+    l2, r2 = st.columns([1, 1.1], gap="small")
+    with l2:
+        sec("能力雷达", "深蓝=需求，蓝=覆盖")
+        st.plotly_chart(fig_radar(cov, demand), **W, config={"displayModeBar": False})
+    with r2:
+        sec("缺口清单", "按缺口排序")
+        rows = []
+        for _, r in gaps.iterrows():
+            gap = r["缺口"]
+            color = "#2F6B41" if gap <= .5 else ("#B26A00" if gap <= 1.2 else "#B03A2E")
+            rows.append(
+                f'<tr><td>{r["能力维度"]}</td><td class="c">{r["岗位需求"]:.0f}</td>'
+                f'<td><span class="cellbar" style="width:{min(r["课程覆盖"] / 3 * 100, 100):.0f}%">'
+                f'</span>{r["课程覆盖"]:.2f}</td>'
+                f'<td class="c" style="color:{color};font-weight:700">{gap:.2f}</td>'
+                f'<td style="font-size:10.5px;color:#94A3B8">{r["覆盖来源"]}</td></tr>')
+        st.markdown('<table class="dt"><thead><tr><th>能力维度</th><th class="c">需求</th><th>覆盖</th>'
+                    '<th class="c">缺口</th><th>覆盖来源</th></tr></thead>'
+                    f'<tbody>{"".join(rows)}</tbody></table>', unsafe_allow_html=True)
+
+    start = min(last + 1, 8)
+    path, final = (plan_path(sel, demand, start) if last < 8 else ([], score))
+    st.write("")
+    sec("补修路径", f"从 {TERM_LABELS[start]} 开始，每学期最多 {CONFIG['max_courses_per_term']} 门")
+    if not path:
+        st.markdown('<div class="okbox">缺口已经很小，把精力放到实践与项目经历上。</div>',
+                    unsafe_allow_html=True)
+    else:
+        st.markdown(f'<div class="infobox">建议补修 <b>{len(path)}</b> 门，修完后匹配度 '
+                    f'<b>{score * 100:.1f}% → {final * 100:.1f}%</b>'
+                    f'（+{(final - score) * 100:.1f} 个百分点，已扣除课程重合）。</div>',
+                    unsafe_allow_html=True)
+        st.write("")
+        body = "".join(
+            f'<tr><td class="c">{r["学期"]}</td><td><b>{r["课程"]}</b></td>'
+            f'<td class="c">{r["学分"]:g}</td>'
+            f'<td class="c" style="color:#2F6B41">+{r["提升"]:.1f}</td>'
+            f'<td class="c">{r["累计"]:.1f}%</td>'
+            f'<td style="font-size:10.5px;color:#94A3B8">{r["补齐的能力"]}</td></tr>'
+            for r in path)
+        st.markdown('<table class="dt"><thead><tr><th class="c">学期</th><th>课程</th>'
+                    '<th class="c">学分</th><th class="c">提升</th><th class="c">累计</th>'
+                    f'<th>补齐的能力</th></tr></thead><tbody>{body}</tbody></table>',
+                    unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- 5 报告中心
+def page_report():
+    topbar("诊断报告中心")
+    sec("生成诊断报告", "选范围 → 自动汇总 → 导出")
+
+    sel = st.session_state.get("courses") or preset_courses(6)
+    scope = st.radio("报告范围", ["单个岗位", "全部岗位方向"], horizontal=True)
+    if scope == "单个岗位":
+        job = next(j for j in JOBS if j["name"] == st.selectbox("选择岗位", [j["name"] for j in JOBS]))
+        demand, title = job["demand"], f"{job['name']}（{CAT_NAME[job['cat']]}）"
+    else:
+        demand = {k: sum(cat_demand(c)[k] for c, *_ in CATEGORIES) / len(CATEGORIES) for k in DIM_KEYS}
+        title = "全部岗位方向平均"
+
+    cov = dim_coverage(sel)
+    score = match_score(cov, demand)
+    gaps = gap_table(sel, cov, demand)
+    last = max([COURSE_BY_NAME[n]["term"] for n in sel], default=5)
+    path, final = plan_path(sel, demand, min(last + 1, 8))
+
+    c1, c2, c3 = st.columns(3, gap="small")
+    with c1:
+        kpi("报告范围", title, "", f"{len(sel)} 门课程参与分析", "📋")
+    with c2:
+        kpi("当前匹配度", f"{score * 100:.1f}", "%", "课程体系 vs 岗位需求", "🎯")
+    with c3:
+        kpi("补修后预计", f"{final * 100:.1f}", "%", f"{len(path)} 门建议课程", "📈")
+
+    st.write("")
+    left, right = st.columns([1.25, 1], gap="small")
+    with left:
+        sec("报告预览", "能力缺口（前 6 项）")
+        rows = "".join(f'<tr><td>{r["能力维度"]}</td><td class="c">{r["岗位需求"]:.0f}</td>'
+                       f'<td class="c">{r["课程覆盖"]:.2f}</td><td class="c">{r["缺口"]:.2f}</td></tr>'
+                       for _, r in gaps.head(6).iterrows())
+        st.markdown('<table class="dt"><thead><tr><th>能力维度</th><th class="c">需求</th>'
+                    '<th class="c">覆盖</th><th class="c">缺口</th></tr></thead>'
+                    f'<tbody>{rows}</tbody></table>', unsafe_allow_html=True)
+    with right:
+        sec("报告目录", "含方法说明")
+        st.markdown('<div class="note">一、已修课程清单<br>二、能力覆盖与缺口<br>'
+                    '三、补修路径（按学期）<br>四、方法与局限声明<br><br>'
+                    '导出 HTML，可直接打印成 PDF 交给老师。</div>', unsafe_allow_html=True)
+        st.write("")
+        st.download_button("⬇  下载诊断报告（HTML）",
+                           build_report(sel, cov, demand, score, gaps, path, final, title).encode(),
+                           file_name=f"数途诊断报告_{date.today().isoformat()}.html",
+                           mime="text/html", **W)
+
+
+def build_report(sel, cov, demand, score, gaps, path, final, title) -> str:
     gap_rows = "".join(
         f"<tr><td>{r['能力维度']}</td><td class='c'>{r['岗位需求']:.0f}</td>"
         f"<td class='c'>{r['课程覆盖']:.2f}</td><td class='c'>{r['缺口']:.2f}</td>"
@@ -409,499 +633,112 @@ def build_report_html(job, selected, cov, demand, score, gaps, path, final_score
     course_rows = "".join(
         f"<tr><td>{n}</td><td class='c'>{COURSE_BY_NAME[n]['term_label']}</td>"
         f"<td class='c'>{COURSE_BY_NAME[n]['credits']:g}</td>"
-        f"<td>{COURSE_BY_NAME[n]['category']}</td></tr>" for n in selected)
+        f"<td>{COURSE_BY_NAME[n]['category']}</td></tr>" for n in sel)
     return f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<title>数途诊断报告 · {job['name']}</title>
-<style>
- body{{font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#0F172A;max-width:860px;
-   margin:36px auto;padding:0 22px;line-height:1.75;background:#fff}}
- h1{{font-size:24px;margin:0 0 4px}} h2{{font-size:15px;margin:26px 0 10px;color:#1E3A8A;
-   border-left:4px solid #4F46E5;padding-left:9px}}
- .hero{{background:linear-gradient(118deg,#1E3A8A,#0E7490);color:#fff;border-radius:14px;
-   padding:20px 24px;margin-bottom:18px}}
- .meta{{font-size:12px;color:rgba(255,255,255,.82);line-height:1.8}}
- table{{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0 4px}}
- th{{background:#1E3A8A;color:#fff;font-weight:600;padding:7px 9px;text-align:left}}
- td{{border-bottom:1px solid #E6EAF2;padding:6px 9px;vertical-align:top}}
- td.c,th.c{{text-align:center}}
- .big{{display:flex;gap:10px;margin:12px 0}}
- .box{{flex:1;border:1px solid #E6EAF2;border-radius:10px;padding:11px 13px}}
- .box b{{display:block;font-size:22px;color:#1E3A8A}}
- .box span{{font-size:11px;color:#64748B}}
- .note{{background:#F8FAFC;border:1px solid #E6EAF2;border-radius:10px;padding:12px 16px;
+<title>数途诊断报告</title><style>
+ body{{font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#142B48;max-width:880px;
+   margin:36px auto;padding:0 22px;line-height:1.75}}
+ h2{{font-size:15px;margin:26px 0 10px;border-left:4px solid #3978D5;padding-left:9px}}
+ table{{width:100%;border-collapse:collapse;font-size:12px;margin:8px 0}}
+ th{{background:#142B48;color:#fff;font-weight:600;padding:7px 9px;text-align:left}}
+ td{{border-bottom:1px solid #E6EAF2;padding:6px 9px}} td.c,th.c{{text-align:center}}
+ .hd{{background:#142B48;color:#fff;border-radius:10px;padding:20px 24px}}
+ .hd h1{{margin:0 0 6px;font-size:22px}} .hd div{{font-size:12px;opacity:.82;line-height:1.8}}
+ .box{{display:flex;gap:10px;margin:14px 0}} .b{{flex:1;border:1px solid #E6EAF2;
+   border-radius:8px;padding:11px 13px}} .b b{{display:block;font-size:21px;color:#3978D5}}
+ .b span{{font-size:11px;color:#64748B}}
+ .note{{background:#F5F7FA;border:1px solid #E6EAF2;border-radius:8px;padding:12px 16px;
    font-size:11.5px;color:#475569;line-height:1.8}}
- footer{{margin-top:24px;font-size:10.5px;color:#94A3B8;border-top:1px solid #E6EAF2;padding-top:9px}}
 </style></head><body>
-<div class="hero"><h1>课程—岗位匹配诊断报告</h1>
-<div class="meta">目标岗位：{job['name']}（{job['direction']} · {job['city']} · {job['degree']}）<br>
-报告日期：{date.today().isoformat()}　｜　指标版本：{VERSION}　｜　数据说明：{DATA_NOTE}</div></div>
-
-<div class="big">
-  <div class="box"><b>{score*100:.1f}%</b><span>当前综合覆盖度</span></div>
-  <div class="box"><b>{int((gaps['缺口']>0.5).sum())} 项</b><span>明显缺口（缺口&gt;0.5）</span></div>
-  <div class="box"><b>{len(path)} 门</b><span>建议补修课程</span></div>
-  <div class="box"><b>{final_score*100:.1f}%</b><span>补修后预计覆盖度</span></div>
-</div>
-
-<h2>一、已修课程（{len(selected)} 门，合计 {sum(COURSE_BY_NAME[n]['credits'] for n in selected):g} 学分）</h2>
+<div class="hd"><h1>数途 · 课程—岗位匹配诊断报告</h1>
+<div>报告范围：{title}　｜　生成日期：{date.today().isoformat()}　｜　指标版本：{VERSION}<br>
+数据说明：{DATA_NOTE}</div></div>
+<div class="box"><div class="b"><b>{score * 100:.1f}%</b><span>当前匹配度</span></div>
+<div class="b"><b>{int((gaps['缺口'] > .5).sum())} 项</b><span>明显缺口</span></div>
+<div class="b"><b>{len(path)} 门</b><span>建议补修</span></div>
+<div class="b"><b>{final * 100:.1f}%</b><span>补修后预计</span></div></div>
+<h2>一、已修课程（{len(sel)} 门，{sum(COURSE_BY_NAME[n]['credits'] for n in sel):g} 学分）</h2>
 <table><tr><th>课程</th><th class="c">学期</th><th class="c">学分</th><th>类别</th></tr>{course_rows}</table>
-
 <h2>二、能力覆盖与缺口</h2>
-<table><tr><th>能力维度</th><th class="c">岗位需求</th><th class="c">课程覆盖</th>
-<th class="c">缺口</th><th>覆盖来源</th></tr>{gap_rows}</table>
-
+<table><tr><th>能力维度</th><th class="c">需求</th><th class="c">覆盖</th><th class="c">缺口</th>
+<th>覆盖来源</th></tr>{gap_rows}</table>
 <h2>三、补修路径</h2>
 <table><tr><th class="c">学期</th><th>课程</th><th class="c">学分</th><th class="c">提升</th>
-<th class="c">累计覆盖度</th><th>补齐的能力</th></tr>{path_rows}</table>
-
+<th class="c">累计</th><th>补齐的能力</th></tr>{path_rows}</table>
 <h2>四、方法与局限</h2>
-<div class="note"><b>计算口径：</b>某能力维度覆盖度 = Σ(课程学分 × 该维度编码) ÷ Σ(课程学分 × 3)；
-编码 0—3 表示“未发现明确覆盖 / 间接涉及 / 有明确教学内容 / 明确教学且含实践训练”。
-综合覆盖度按岗位需求加权平均：Σ(需求 × 覆盖度) ÷ Σ(需求)。<br><br>
-<b>本报告的局限：</b>①岗位需求为示例编码（10 个岗位），尚未经过双人独立编码与专家评阅；
-②覆盖度反映培养方案与课程大纲上的覆盖情况，不等于毕业生实际胜任力；
-③不对个人就业结果作任何预测或保证；④不应以单一分数作为课程增删的唯一依据。</div>
-
-<footer>数途 · 课程—岗位匹配诊断系统 ｜ {VERSION} ｜ 本报告由学生自选课程自动生成，仅供课程规划参考</footer>
+<div class="note">c<sub>i</sub> = Σ(学分×编码) ÷ Σ(学分×3)；M<sub>j</sub> = Σ w<sub>ij</sub>·c<sub>i</sub>。
+编码 0—3：未发现覆盖 / 间接涉及 / 有明确教学内容 / 明确教学且含实践训练。<br>
+本报告衡量的是<b>课程体系对岗位技能的覆盖程度</b>，不是毕业生就业率，也不是学生个人能力；
+不应以单一分数作为课程增删的唯一依据。</div>
 </body></html>"""
 
 
-# ----------------------------------------------------------------------------
-# 页面 1：学生诊断
-# ----------------------------------------------------------------------------
-def page_student():
-    hero(
-        "CAREER · CURRICULUM · EVIDENCE",
-        "三步看清：你的课，离目标岗位还差什么",
-        "选课 → 选岗 → 看结果。每个分数都由同一套公式算出来，每一门推荐课都写明补的是哪一项能力。",
-        [f"<b>{len(JOBS)}</b> 个目标岗位", f"<b>{len(COURSES)}</b> 门课程",
-         "<b>7</b> 项能力维度", f"指标版本 <b>{VERSION}</b>"],
-    )
-    st.write("")
+# ---------------------------------------------------------------- 6 数据管理
+def page_data():
+    topbar("数据管理中心")
+    sec("数据来源与版本", "可追溯是这套系统的底线")
 
-    if "courses" not in st.session_state:
-        st.session_state["courses"] = preset_courses(5)
-
-    left, right = st.columns([1.3, 1], gap="large")
-
-    with left:
-        sec("① 选择你已修的课程", "可一键预填")
-        preset_cols = st.columns(4)
-        for col, (label, term) in zip(
-                preset_cols, {"大一": 2, "大二": 4, "大三": 6, "大四": 8}.items()):
-            with col:
-                if st.button(label, key=f"p{term}", help=f"预填到 {TERM_LABELS[term]}"):
-                    st.session_state["courses"] = preset_courses(term)
-                    st.rerun()
-
-        selected = st.multiselect(
-            "已修课程", options=COURSE_ORDER, key="courses",
-            format_func=lambda n: f"{COURSE_BY_NAME[n]['term_label']} · {n}",
-            label_visibility="collapsed", placeholder="搜索或选择课程…",
-        )
-        total_credits = sum(COURSE_BY_NAME[n]["credits"] for n in selected)
-        last_term = max([COURSE_BY_NAME[n]["term"] for n in selected], default=0)
-        st.markdown(
-            f'<div class="note">已选 <b>{len(selected)}</b> 门 · <b>{total_credits:g}</b> 学分'
-            f' · 最近学期 <b>{TERM_LABELS.get(last_term, "—")}</b></div>',
-            unsafe_allow_html=True)
-
-    with right:
-        sec("② 选择目标岗位", "默认最大出口")
-        job_names = [j["name"] for j in JOBS]
-        job_name = st.selectbox("目标岗位", job_names, index=0, label_visibility="collapsed")
-        job = next(j for j in JOBS if j["name"] == job_name)
-        job_card(job)
-
-    if not selected:
-        st.write("")
-        st.markdown('<div class="warnbox">先选几门课，或点上面的「大一 / 大二 / 大三 / 大四」一键预填。</div>',
-                    unsafe_allow_html=True)
-        return
-
-    demand = job["demand"]
-    cov = dim_coverage(selected)
-    score = overall_coverage(cov, demand)
-    gaps = gap_frame(selected, cov, demand)
-    n_gap = int((gaps["缺口"] > 0.5).sum())
-    strongest = gaps.sort_values("缺口").iloc[0]
-
-    st.write("")
-    sec("③ 诊断结果", f"{job['name']} · 读到{TERM_LABELS.get(last_term, '—')}")
-    c1, c2, c3, c4 = st.columns(4, gap="medium")
+    c1, c2, c3 = st.columns(3, gap="small")
     with c1:
-        kpi("综合覆盖度", f"{score*100:.1f}", "%", "按岗位需求加权的课程覆盖", "a")
+        kpi("课程数据", f"{len(COURSES)}", "门", "公开培养方案整理版", "📚")
     with c2:
-        kpi("明显缺口", f"{n_gap}", "项", "缺口 > 0.5 的能力维度", "c")
+        kpi("岗位数据", f"{len(JOBS)}", "个", "示例库，待接入全量 3855", "💼")
     with c3:
-        kpi("最扎实的一项", f"{strongest['课程覆盖']:.1f}", "/ 3", strongest["能力维度"], "b")
-    with c4:
-        kpi("已修学分", f"{total_credits:g}", "", f"{len(selected)} 门课程", "d")
+        kpi("指标版本", VERSION.split("-")[0], "", VERSION, "🏷️")
 
     st.write("")
-    st.markdown(
-        f'<div class="bar"><i style="width:{max(score, 0.01) * 100:.1f}%"></i></div>'
-        f'<div class="note" style="margin-top:6px">覆盖度 {score*100:.1f}% —— 这个岗位要求的'
-        f'能力里，你的课程大约支撑了 {score*100:.0f}%。它不是“你有多强”，而是“你学的课覆盖了什么”。</div>',
-        unsafe_allow_html=True)
-
-    st.write("")
-    sec("能力对照", "紫=岗位要求，青=你的课程覆盖")
-    left2, right2 = st.columns([1, 1.05], gap="large")
-    with left2:
-        st.plotly_chart(fig_radar(demand, cov), **W, config={"displayModeBar": False})
-    with right2:
-        st.markdown(gap_table_html(gaps), unsafe_allow_html=True)
-        st.markdown('<div class="note" style="margin-top:7px">'
-                    '覆盖来源 = 已修课程中对该能力编码最高的两门；没有课的维度会直接标出来。</div>',
+    left, right = st.columns([1.2, 1], gap="small")
+    with left:
+        sec("更新记录", "最近 5 条")
+        st.dataframe(pd.DataFrame([
+            {"时间": "2026-12-01", "内容": "按六模块架构重构，新增驾驶舱与匹配矩阵", "操作": "系统"},
+            {"时间": "2026-12-01", "内容": "能力维度统一为 7 项，课程增加核心知识点", "操作": "系统"},
+            {"时间": "2026-11-30", "内容": "岗位库扩充至 12 个，按 5 类方向归类", "操作": "系统"},
+            {"时间": "2026-11-30", "内容": "计分口径改为学分加权覆盖度 M = Σw·c", "操作": "系统"},
+            {"时间": "2026-11-15", "内容": "首版原型上线", "操作": "系统"},
+        ]), hide_index=True, height=230, **W)
+    with right:
+        sec("导出与合规")
+        st.markdown('<div class="note">导出当前课程库与岗位库，可用于备份或交给评审复核。</div>',
                     unsafe_allow_html=True)
-
-    start_term = min(last_term + 1, 8)
-    path, final_score = (plan_path(selected, demand, start_term) if last_term < 8 else ([], score))
-
-    st.write("")
-    sec("补修路径", "按先修顺序与每学期上限自动排")
-    if not path:
-        st.markdown('<div class="okbox">目标岗位的能力缺口已经很小，没有必须补修的课程。'
-                    '可以把精力放到实践与项目经历上。</div>', unsafe_allow_html=True)
-    else:
-        st.markdown(
-            f'<div class="infobox">建议补修 <b>{len(path)}</b> 门课，从 <b>{TERM_LABELS[start_term]}</b> 开始，'
-            f'每学期最多 {CONFIG["max_courses_per_term"]} 门。修完后综合覆盖度 '
-            f'<b>{score*100:.1f}% → {final_score*100:.1f}%</b>'
-            f'（+{(final_score - score) * 100:.1f} 个百分点，已扣除课程之间的重合）。</div>',
-            unsafe_allow_html=True)
         st.write("")
-        cards = "".join(
-            f'<div class="pcard"><span class="gain">+{row["提升"]:.1f}</span>'
-            f'<span class="term">{row["学期"]}</span>'
-            f'<span class="cname">{row["课程"]}</span> '
-            f'<span class="chip s">{row["类别"]}</span>'
-            f'<span class="chip">{row["学分"]:g} 学分</span>'
-            f'<div class="why">补齐：{row["补齐的能力"]}　·　累计覆盖度 {row["累计"]:.1f}%</div></div>'
-            for row in path)
-        st.markdown(f'<div class="pgrid">{cards}</div>', unsafe_allow_html=True)
-
-    st.write("")
-    sec("导出", "交给老师、放进作品集")
-    col_a, col_b = st.columns([1, 1.55], gap="large")
-    with col_a:
-        html = build_report_html(job, selected, cov, demand, score, gaps, path, final_score)
-        st.download_button(
-            "⬇  下载诊断报告（HTML）",
-            data=html.encode("utf-8"),
-            file_name=f"数途诊断报告_{job['name']}_{date.today().isoformat()}.html",
-            mime="text/html", **W)
-    with col_b:
-        st.markdown('<div class="note" style="padding-top:6px">报告包含：已修课程清单、能力缺口表、'
-                    '补修路径、方法与局限声明、指标版本号。双击即可打开，也可用浏览器「打印为 PDF」。</div>',
+        st.download_button("⬇ 课程库 CSV",
+                           pd.DataFrame([{"课程名称": c["name"], "类别": c["category"],
+                                          "学分": c["credits"], "知识点": c["knowledge"],
+                                          **{DIM_NAME[k]: c[k] for k in DIM_KEYS}}
+                                         for c in COURSES]).to_csv(index=False).encode("utf-8-sig"),
+                           file_name="课程库.csv", mime="text/csv", **W)
+        st.download_button("⬇ 岗位库 CSV",
+                           pd.DataFrame([{"岗位": j["name"], "方向": CAT_NAME[j["cat"]],
+                                          **{DIM_NAME[k]: j["demand"][k] for k in DIM_KEYS}}
+                                         for j in JOBS]).to_csv(index=False).encode("utf-8-sig"),
+                           file_name="岗位库.csv", mime="text/csv", **W)
+        st.markdown('<div class="warnbox" style="margin-top:10px">数据合规：岗位只取公开招聘公告，'
+                    '记录来源与采集日期；院系上传数据须书面授权，分析后删除。</div>',
                     unsafe_allow_html=True)
 
 
-# ----------------------------------------------------------------------------
-# 页面 2：院系诊断
-# ----------------------------------------------------------------------------
-@st.cache_data(show_spinner=False)
-def sample_students(n: int, seed: int = 42) -> pd.DataFrame:
-    rng = random.Random(seed)
-    rows = []
-    for i in range(n):
-        progress = rng.choices([2, 4, 6, 8], weights=[2, 4, 4, 3])[0]
-        for c in COURSES:
-            if c["term"] > progress:
-                continue
-            if c["category"] in ("专业选修", "实践") and rng.random() < 0.28:
-                continue
-            if c["category"] == "专业基础" and rng.random() < 0.05:
-                continue
-            rows.append({"学号": f"S{i+1:03d}", "课程": c["name"]})
-    return pd.DataFrame(rows)
+# ---------------------------------------------------------------- 侧栏
+PAGES = [
+    ("数据驾驶舱", page_dashboard),
+    ("课程体系管理", page_courses),
+    ("就业岗位数据库", page_jobs),
+    ("智能匹配诊断", page_match),
+    ("诊断报告中心", page_report),
+    ("数据管理中心", page_data),
+]
 
-
-def page_dept():
-    hero(
-        "DEPARTMENT VIEW",
-        "院系视角：这套课程体系，撑得住哪些岗位",
-        "把学生的修读情况聚合成专业层面的能力覆盖，直接看出“哪门课在撑什么、哪块能力没人管”。",
-        ["<b>7</b> 项能力维度", f"<b>{len(COURSES)}</b> 门课程", "课程 × 能力热力图", "可导出"],
-    )
-    st.write("")
-
-    if st.toggle("显示数据来源与合规说明", value=False):
-        st.markdown(
-            f"""当前为 **{DEPT_NAME}** 的示例学生群体（按年级分布与选课概率模拟），用于演示聚合口径。
-            真实使用时把院系提供的「学号—课程」表按同样两列上传即可；非公开数据须先取得院系书面授权，
-            分析完成后按约定删除，报告不包含姓名学号等个人标识。""")
-
-    up = st.file_uploader("上传「学号—课程」表（CSV，两列：学号、课程）", type=["csv"],
-                          help="不上传则使用下面的示例群体；上传后按真实数据聚合，课程名需与本系统课程库一致。")
-    if up is not None:
-        try:
-            df = pd.read_csv(up)
-            df.columns = [str(c).strip() for c in df.columns]
-            if "学号" not in df.columns or "课程" not in df.columns:
-                st.error("CSV 需要两列，列名为「学号」和「课程」。")
-                return
-            df = df[df["课程"].isin(COURSE_ORDER)]
-            if df.empty:
-                st.error("没有识别到匹配的课程名称，请核对课程名。")
-                return
-            source_label = "上传数据"
-        except Exception as exc:  # noqa: BLE001
-            st.error(f"读取失败：{exc}")
-            return
-    else:
-        n = st.slider("示例学生人数", min_value=10, max_value=120, value=DEPT_STUDENTS, step=5)
-        df = sample_students(n)
-        source_label = f"示例群体（{n} 人）"
-
-    students = sorted(df["学号"].unique())
-    per_student = {s: df.loc[df["学号"] == s, "课程"].tolist() for s in students}
-    avg_cov = {k: sum(dim_coverage(per_student[s])[k] for s in students) / len(students)
-               for k in DIM_KEYS}
-
-    demand_pick = st.selectbox("对照岗位", ["（全部岗位平均）"] + [j["name"] for j in JOBS])
-    if demand_pick == "（全部岗位平均）":
-        demand = {k: max(1, round(sum(j["demand"][k] for j in JOBS) / len(JOBS))) for k in DIM_KEYS}
-        demand_label = "全部岗位平均需求"
-    else:
-        demand = next(j for j in JOBS if j["name"] == demand_pick)["demand"]
-        demand_label = demand_pick
-
-    dept_score = overall_coverage(avg_cov, demand)
-    gap_items = sorted([(k, demand[k] - avg_cov[k] * 3) for k in DIM_KEYS], key=lambda x: -x[1])
-    covered = sum(1 for k in DIM_KEYS if demand[k] and avg_cov[k] * 3 >= demand[k] * 0.8)
-
-    st.write("")
-    c1, c2, c3, c4 = st.columns(4, gap="medium")
-    with c1:
-        kpi("学生数", f"{len(students)}", "人", source_label, "a")
-    with c2:
-        kpi("专业平均覆盖度", f"{dept_score*100:.1f}", "%", f"对照：{demand_label}", "b")
-    with c3:
-        kpi("最大缺口", DIM_NAME[gap_items[0][0]], "", f"缺口 {gap_items[0][1]:.2f}", "c")
-    with c4:
-        kpi("达标维度", f"{covered}", f" / {len(DIM_KEYS)}", "覆盖 ≥ 需求的 80%", "d")
-
-    st.write("")
-    sec("覆盖对照", f"对照岗位：{demand_label}")
-    left, right = st.columns([1.05, 1], gap="large")
-    with left:
-        st.plotly_chart(fig_gap(demand, avg_cov), **W, config={"displayModeBar": False})
-    with right:
-        gap_df = pd.DataFrame([{
-            "能力维度": DIM_NAME[k],
-            "岗位需求": demand[k],
-            "课程覆盖": round(avg_cov[k] * 3, 2),
-            "缺口": round(max(demand[k] - avg_cov[k] * 3, 0), 2),
-            "覆盖来源": suggest_action(k, demand[k] - avg_cov[k] * 3, avg_cov[k] * 3),
-        } for k, _ in gap_items])
-        st.markdown(gap_table_html(gap_df, last_col="建议动作"), unsafe_allow_html=True)
-
-    st.write("")
-    sec("课程 × 能力 热力图", "颜色越深 = 这门课对该能力的支撑越强")
-    st.plotly_chart(fig_heatmap(), **W, config={"displayModeBar": False})
-    st.markdown('<div class="note">编码 0—3：0 未发现明确覆盖 / 1 间接涉及 / 2 有明确教学内容 / '
-                '3 明确教学且含实践训练。横轴按学期排序，可直接看出“高年级才补的能力”是否存在断档。</div>',
-                unsafe_allow_html=True)
-
-    st.write("")
-    left2, right2 = st.columns([1, 1], gap="large")
-    with left2:
-        sec("缺口与建议动作")
-        rows = []
-        for k, gap in gap_items:
-            courses_here = [c["name"] for c in COURSES if c[k] >= 2]
-            rows.append({"能力维度": DIM_NAME[k], "缺口": round(max(gap, 0), 2),
-                         "现有课": len(courses_here),
-                         "建议动作": suggest_action(k, gap, avg_cov[k] * 3)})
-        st.dataframe(
-            pd.DataFrame(rows), hide_index=True, height=310, **W,
-            column_config={
-                "能力维度": st.column_config.TextColumn(width="medium"),
-                "缺口": st.column_config.NumberColumn(width="small", format="%.2f"),
-                "现有课": st.column_config.NumberColumn(width="small"),
-                "建议动作": st.column_config.TextColumn(width="medium"),
-            })
-    with right2:
-        sec("逐学期应达到的水平", "按培养方案读到该学期")
-        term_cov = [{
-            "学期": label,
-            "可覆盖能力数": sum(
-                1 for k in DIM_KEYS
-                if dim_coverage([c["name"] for c in COURSES if c["term"] <= t])[k] * 3 >= 1.5),
-        } for t, label in TERM_LABELS.items()]
-        st.dataframe(pd.DataFrame(term_cov), hide_index=True, height=310, **W)
-        st.markdown('<div class="note" style="margin-top:6px">“可覆盖能力数”= 覆盖度 ≥ 1.5（3 分制）的维度个数，'
-                    '用来观察能力是逐学期铺开，还是全部堆在最后两年。</div>', unsafe_allow_html=True)
-
-    st.write("")
-    sec("导出", "院系报告素材")
-    exp = pd.DataFrame([{
-        "能力维度": DIM_NAME[k], "岗位需求": demand[k],
-        "专业平均覆盖": round(avg_cov[k] * 3, 2),
-        "缺口": round(max(demand[k] - avg_cov[k] * 3, 0), 2),
-    } for k in DIM_KEYS])
-    c1, c2 = st.columns([1, 1.55], gap="large")
-    with c1:
-        st.download_button("⬇  下载覆盖对照表（CSV）",
-                           data=exp.to_csv(index=False).encode("utf-8-sig"),
-                           file_name=f"数途_院系覆盖对照_{date.today().isoformat()}.csv",
-                           mime="text/csv", **W)
-    with c2:
-        st.markdown('<div class="note" style="padding-top:6px">本页不排名、不给专业打分，'
-                    '只描述“课程供给”与“岗位需求”的对照关系；建议动作是启发式判断，'
-                    '最终应由院系结合师资与学生反馈决定。</div>', unsafe_allow_html=True)
-
-
-# ----------------------------------------------------------------------------
-# 页面 3：方法与数据
-# ----------------------------------------------------------------------------
-def page_method():
-    hero(
-        "METHOD · DATA · LIMITS",
-        "方法与数据：每个数字都能被复算",
-        "这一页回答三个问题：分数怎么算、数据从哪来、这套东西不能用来做什么。",
-        ["唯一口径", "可追溯", "有局限声明"],
-    )
-    st.write("")
-
-    sec("计算口径")
-    st.markdown("对某一能力维度 *k*，先算课程覆盖度：")
-    st.latex(r"cov_k=\frac{\sum_{c \in C_k} credits_c \times level_{c,k}}"
-             r"{\sum_{c \in C_k} credits_c \times 3}")
-    st.markdown("再按岗位需求加权，得到综合覆盖度：")
-    st.latex(r"Score=\frac{\sum_{k=1}^{7} demand_k \times cov_k}{\sum_{k=1}^{7} demand_k}")
-    st.markdown(
-        f'<div class="note">· <b>level</b>：课程对能力的编码（0—3）。'
-        f'<br>· <b>credits</b>：学分，作为权重——学分越高，贡献越大。'
-        f'<br>· <b>C_k</b>：纳入计算的课程。当前口径为「覆盖该维度的课程」'
-        f'（<code>{CONFIG["dimension_denominator"]}</code>），避免无关课程稀释分母；'
-        f'计划书 7.3 原文为「全部纳入课程」，两种口径可在 <code>data.py</code> 的 '
-        f'<code>CONFIG</code> 中切换。'
-        f'<br>· <b>demand</b>：岗位需求等级（0—3），由岗位描述技能词频次与岗位类别重要性初判。'
-        f'<br>· 所有「提升」都是同一公式重算的差值，所以永远不会出现“分项之和大于总分”。</div>',
-        unsafe_allow_html=True)
-
-    st.write("")
-    sec("工作示例", "拿这三门课直接验算")
-    demo = ["概率论", "数理统计", "机器学习"]
-    cv = dim_coverage(demo)
-    rows = []
-    for k in DIM_KEYS:
-        pool = [c["name"] for c in COURSES if c["name"] in demo and c[k] > 0]
-        num = sum(COURSE_BY_NAME[n]["credits"] * COURSE_BY_NAME[n][k] for n in pool)
-        den = sum(COURSE_BY_NAME[n]["credits"] for n in pool) * 3
-        rows.append({"能力维度": DIM_NAME[k], "分子 Σ(学分×编码)": num,
-                     "分母 Σ(学分)×3": den, "覆盖度": round(cv[k], 3)})
-    st.caption(f"假设已修：{'、'.join(demo)}（共 {sum(COURSE_BY_NAME[c]['credits'] for c in demo):g} 学分）")
-    st.dataframe(pd.DataFrame(rows), hide_index=True, height=300, **W,
-                 column_config={"能力维度": st.column_config.TextColumn(width=150),
-                                "分子 Σ(学分×编码)": st.column_config.NumberColumn(width=140),
-                                "分母 Σ(学分)×3": st.column_config.NumberColumn(width=140),
-                                "覆盖度": st.column_config.NumberColumn(width=110, format="%.3f")})
-
-    st.write("")
-    sec("课程库", f"{len(COURSES)} 门 · 每门都有判定依据")
-    course_df = pd.DataFrame([{
-        "课程": c["name"], "学期": c["term_label"], "学分": c["credits"], "类别": c["category"],
-        **{DIM_NAME[k]: c[k] for k in DIM_KEYS},
-    } for c in COURSES])
-    st.dataframe(
-        course_df, hide_index=True, height=400, **W,
-        column_config={
-            "课程": st.column_config.TextColumn(width=170),
-            "学期": st.column_config.TextColumn(width=70),
-            "学分": st.column_config.NumberColumn(width=56, format="%.1f"),
-            "类别": st.column_config.TextColumn(width=80),
-            **{DIM_NAME[k]: st.column_config.NumberColumn(width=66) for k in DIM_KEYS},
-        })
-    if st.toggle("显示每门课的编码判定依据（写进报告时可直接引用）", value=False):
-        basis_df = pd.DataFrame([{"课程": c["name"], "判定依据": c["basis"]} for c in COURSES])
-        st.dataframe(basis_df, hide_index=True, height=300, **W,
-                     column_config={"课程": st.column_config.TextColumn(width=170),
-                                    "判定依据": st.column_config.TextColumn(width=820)})
-    st.markdown('<div class="note">课程信息取自公开培养方案与课程目录（示例整理版）；'
-                '正式交付前应逐门核对学分与课程目标，并记录学校、版本与发布日期。</div>',
-                unsafe_allow_html=True)
-
-    st.write("")
-    sec("岗位库", f"{len(JOBS)} 个 · 覆盖报告 4.8 的六个方向")
-    job_df = pd.DataFrame([{
-        "岗位": j["name"], "方向": j["direction"], "城市": j["city"], "学历": j["degree"],
-        "月薪(k)": f"{j['salary'][0]}-{j['salary'][1]}",
-        **{DIM_NAME[k]: j["demand"][k] for k in DIM_KEYS},
-    } for j in JOBS])
-    st.dataframe(
-        job_df, hide_index=True, height=380, **W,
-        column_config={
-            "岗位": st.column_config.TextColumn(width=150),
-            "方向": st.column_config.TextColumn(width=92),
-            "城市": st.column_config.TextColumn(width=56),
-            "学历": st.column_config.TextColumn(width=56),
-            "月薪(k)": st.column_config.TextColumn(width=68),
-            **{DIM_NAME[k]: st.column_config.NumberColumn(width=66) for k in DIM_KEYS},
-        })
-    if st.toggle("显示每个岗位的说明与数据口径", value=False):
-        note_df = pd.DataFrame([{"岗位": j["name"], "方向": j["direction"], "说明": j["note"]}
-                                for j in JOBS])
-        st.dataframe(note_df, hide_index=True, height=300, **W,
-                     column_config={"岗位": st.column_config.TextColumn(width=150),
-                                    "方向": st.column_config.TextColumn(width=92),
-                                    "说明": st.column_config.TextColumn(width=760)})
-    st.markdown(f'<div class="warnbox">{DATA_NOTE}。薪资为 4.9 年薪区间折算的<b>估算值</b>，'
-                f'不是招聘公告披露值；接入全量样本后，每个岗位还应显示来源链接、样本量与采集日期。</div>',
-                unsafe_allow_html=True)
-
-    st.write("")
-    left, right = st.columns(2, gap="large")
-    with left:
-        sec("这套系统不能做什么")
-        st.markdown(
-            '<div class="note"><b>1. 不排名、不给专业打分。</b>输出的是“课程供给与岗位需求的对照”。<br>'
-            '<b>2. 不预测个人就业结果。</b>覆盖度高不等于好找工作，反之亦然。<br>'
-            '<b>3. 不以单一分数作为课程增删的唯一依据。</b><br>'
-            '<b>4. 覆盖度 ≠ 胜任力。</b>它衡量的是课程大纲写了什么，不是学生真的学会了什么。<br>'
-            '<b>5. 岗位编码是方法判断，不是客观事实。</b>目前未经双人独立编码与专家评阅。</div>',
-            unsafe_allow_html=True)
-    with right:
-        sec("数据合规")
-        st.markdown(
-            '<div class="note">· 岗位数据只使用公开招聘公告，记录来源与采集日期，不绕过登录、付费墙或技术限制；<br>'
-            '· 院系上传的「学号—课程」表属校内数据，须取得书面授权，仅用于本次分析，分析后按约定删除；<br>'
-            '· 报告不包含姓名、学号等个人标识，聚合结果不指向任何个体；<br>'
-            '· 客户名称与数据未经书面许可不用于宣传。</div>', unsafe_allow_html=True)
-
-    st.write("")
-    st.markdown(f'<div class="infobox">指标版本 <b>{VERSION}</b>　·　口径与数据都在 '
-                f'<code>data.py</code>　·　课程与岗位可在该文件中直接替换</div>',
-                unsafe_allow_html=True)
-
-
-# ----------------------------------------------------------------------------
-# 侧栏与路由
-# ----------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown(
-        '<div style="display:flex;align-items:center;gap:9px;margin-bottom:4px">'
-        '<div style="width:30px;height:30px;border-radius:9px;'
-        'background:linear-gradient(135deg,#1E3A8A,#0E7490);color:#fff;display:flex;'
-        'align-items:center;justify-content:center;font-weight:700;font-size:15px">数</div>'
-        '<div><div style="font-weight:700;font-size:14px;color:#0F172A">数途</div>'
-        '<div style="font-size:10.5px;color:#94A3B8">课程 — 岗位匹配诊断</div></div></div>',
-        unsafe_allow_html=True)
+    st.markdown('<div class="brand"><div class="logo">🎓</div><div>'
+                '<div class="t1">数途</div><div class="t2">高校数学专业数据诊断平台</div>'
+                '</div></div>', unsafe_allow_html=True)
+    choice = st.radio("导航", [p[0] for p in PAGES], label_visibility="collapsed")
     st.write("")
-    page = st.radio("导航", ["学生诊断", "院系诊断", "方法与数据"], label_visibility="collapsed")
-    st.write("")
-    st.markdown(f'<div class="note" style="border-top:1px solid #EEF1F6;padding-top:11px">'
-                f'指标版本 <b>{VERSION}</b><br>{DATA_NOTE}</div>', unsafe_allow_html=True)
-    st.write("")
-    st.markdown('<div class="note" style="color:#94A3B8;font-size:10.5px">'
-                '本工具输出仅为课程规划参考，不构成就业预测。</div>', unsafe_allow_html=True)
+    st.markdown(f'<div class="note" style="color:#8FA6C4;border-top:1px solid rgba(255,255,255,.1);'
+                f'padding-top:12px;font-size:11px">指标版本 {VERSION}<br>{DATA_NOTE}<br><br>'
+                f'输出仅为课程规划参考，不构成就业预测。</div>', unsafe_allow_html=True)
 
-if page == "学生诊断":
-    page_student()
-elif page == "院系诊断":
-    page_dept()
-else:
-    page_method()
+for name, fn in PAGES:
+    if choice == name:
+        fn()
+        break
