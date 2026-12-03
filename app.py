@@ -158,11 +158,13 @@ CSS = """
       background:rgba(255,255,255,.08) !important; border-radius:9px !important;
       min-width:34px !important; min-height:30px !important; padding:0 !important;
   }
-  [data-testid="stSidebar"] button[kind="header"] *,
-  [data-testid="stSidebar"] button[kind="headerNoPadding"] *,
-  [data-testid="stSidebarCollapseButton"] *,
-  [data-testid="stSidebarCollapsedControl"] button *,
-  [data-testid="stExpandSidebarButton"] button * {
+  [data-testid="stSidebar"] button[kind="header"] span,
+  [data-testid="stSidebar"] button[kind="headerNoPadding"] span,
+  [data-testid="stSidebarCollapseButton"] span,
+  [data-testid="stSidebarCollapsedControl"] button span,
+  [data-testid="stExpandSidebarButton"] button span,
+  [data-testid="stSidebarCollapseButton"] [data-testid="stIconMaterial"],
+  [data-testid="stSidebarCollapsedControl"] [data-testid="stIconMaterial"] {
       display:none !important;
   }
   /* 侧边栏内部：收起 → « */
