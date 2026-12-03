@@ -148,36 +148,24 @@ CSS = """
   div[data-testid="stDataFrame"]{ border-radius:10px;overflow:hidden;border:1px solid #E6EAF2; }
   div[data-testid="stPlotlyChart"]{ background:#fff;border:1px solid #E6EAF2;border-radius:10px;
       padding:4px 6px 2px; box-shadow:0 1px 3px rgba(16,24,40,.05); }
-  /* 侧边栏收起/展开按钮：图标字体缺失时用纯文字箭头（aria-label 定位，跨版本稳定） */
-  button[aria-label="Collapse sidebar"],
-  button[aria-label="Expand sidebar"],
-  button[aria-label="Collapse sidebar"] *,
-  button[aria-label="Expand sidebar"] * {
-      font-size:0 !important;
-      line-height:0 !important;
-      letter-spacing:0 !important;
-      color:transparent !important;
+  /* 根因修复：全局 [class*="st-"] 的 font-family 覆盖了图标字体，
+     使 Material 图标退化成文字（upload / keyboard_double_arrow_left）。 */
+  [data-testid="stIconMaterial"] {
+      font-family: "Material Symbols Rounded" !important;
+      font-feature-settings: "liga" !important;
+      font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24 !important;
+      font-style: normal !important;
+      letter-spacing: normal !important;
+      text-transform: none !important;
+      direction: ltr !important;
   }
-  button[aria-label="Collapse sidebar"]::after {
-      content:"\00AB";
-      font:700 18px/1 -apple-system,"Segoe UI",system-ui,sans-serif;
-      color:#E6EDF7 !important;
-      line-height:1 !important;
-  }
-  button[aria-label="Expand sidebar"]::after {
-      content:"\00BB";
-      font:700 18px/1 -apple-system,"Segoe UI",system-ui,sans-serif;
-      color:#142B48 !important;
-      line-height:1 !important;
-  }
-  /* 品牌行：标题不换行，副标题允许换行、不要省略号 */
+  /* 品牌行：标题不换行，副标题自然换行 */
   .brand{ flex-wrap:nowrap !important; align-items:center !important; }
   .brand > div{ min-width:0 !important; }
   .brand .t1{ white-space:nowrap !important; font-size:15px !important; line-height:1.2 !important; }
   .brand .en{ font-size:9px !important; letter-spacing:1.6px !important; margin-left:4px !important;
               opacity:.8 !important; }
-  .brand .t2{ white-space:normal !important; font-size:9.5px !important; line-height:1.4 !important;
-              overflow:visible !important; text-overflow:clip !important; }
+  .brand .t2{ font-size:9.5px !important; line-height:1.35 !important; }
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
