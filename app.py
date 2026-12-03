@@ -10,7 +10,10 @@
 
 from __future__ import annotations
 
+import base64
 from datetime import date
+from functools import lru_cache
+from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -32,7 +35,27 @@ except Exception:  # noqa: BLE001
     _MODERN = False
 W = {"width": "stretch"} if _MODERN else {"use_container_width": True}
 
-st.set_page_config(page_title="数途 · 高校数学专业数据诊断平台", page_icon="🎓", layout="wide")
+_ASSETS = Path(__file__).parent / "assets"
+_ICON = _ASSETS / "side_badge.png"
+
+
+@lru_cache(maxsize=4)
+def _img_uri(path: str, mtime: float) -> str:
+    """Inline PNG as a data URI so no static-file serving is needed."""
+    return "data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
+
+
+def _brand_img(name: str, cls: str, alt: str = "数途") -> str:
+    p = _ASSETS / name
+    if not p.exists():          # 图片缺失时不留破图，退回 emoji
+        return ""
+    return f'<img class="{cls}" src="{_img_uri(str(p), p.stat().st_mtime)}" alt="{alt}">'
+
+st.set_page_config(
+    page_title="数途 · 高校数学专业数据诊断平台",
+    page_icon=str(_ICON) if _ICON.exists() else "🎓",
+    layout="wide",
+)
 db.init_db()
 
 BLUE, DEEP = "#3978D5", "#142B48"
@@ -68,6 +91,7 @@ CSS = """
                 display:flex;align-items:center;justify-content:center;font-size:18px; }
   .brand .t1{ font-size:16px;font-weight:700;letter-spacing:.5px; }
   .brand .t2{ font-size:10.5px;opacity:.65;margin-top:2px; }
+  .brand img.logo{ background:transparent !important; object-fit:contain; padding:0; }
 
   .topbar{ display:flex; align-items:center; justify-content:space-between;
            background:#fff; border:1px solid #E6EAF2; border-radius:12px;
@@ -764,7 +788,7 @@ PAGES = [
 ]
 
 with st.sidebar:
-    st.markdown('<div class="brand"><div class="logo">🎓</div><div>'
+    st.markdown(f'<div class="brand">{_brand_img("side_badge.png", "logo")}<div>'
                 '<div class="t1">数途</div><div class="t2">高校数学专业数据诊断平台</div>'
                 '</div></div>', unsafe_allow_html=True)
     choice = st.radio("导航", [p[0] for p in PAGES], label_visibility="collapsed")
