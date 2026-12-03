@@ -148,6 +148,22 @@ CSS = """
   div[data-testid="stDataFrame"]{ border-radius:10px;overflow:hidden;border:1px solid #E6EAF2; }
   div[data-testid="stPlotlyChart"]{ background:#fff;border:1px solid #E6EAF2;border-radius:10px;
       padding:4px 6px 2px; box-shadow:0 1px 3px rgba(16,24,40,.05); }
+  /* 图标字体加载失败时（国内常见），侧边栏收起/展开按钮会显示 double_arrow_right 文字 */
+  [data-testid="stSidebarCollapsedControl"] span,
+  [data-testid="stSidebarCollapseButton"] span,
+  [data-testid="stExpandSidebarButton"] span,
+  [data-testid="stSidebarCollapsedControl"] .material-symbols-rounded,
+  [data-testid="stSidebarCollapseButton"] .material-symbols-rounded,
+  [data-testid="stExpandSidebarButton"] .material-symbols-rounded {
+      font-size:0 !important; letter-spacing:0 !important; line-height:0 !important;
+  }
+  [data-testid="stSidebarCollapsedControl"] button::after,
+  [data-testid="stExpandSidebarButton"] button::after {
+      content:"\00BB"; font:700 22px/1 system-ui,sans-serif; color:#142B48;
+  }
+  [data-testid="stSidebarCollapseButton"] button::after {
+      content:"\00AB"; font:700 22px/1 system-ui,sans-serif; color:#E6EDF7;
+  }
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
