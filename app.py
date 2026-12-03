@@ -148,21 +148,39 @@ CSS = """
   div[data-testid="stDataFrame"]{ border-radius:10px;overflow:hidden;border:1px solid #E6EAF2; }
   div[data-testid="stPlotlyChart"]{ background:#fff;border:1px solid #E6EAF2;border-radius:10px;
       padding:4px 6px 2px; box-shadow:0 1px 3px rgba(16,24,40,.05); }
-  /* 图标字体加载失败时（国内常见），侧边栏收起/展开按钮会显示 double_arrow_right 文字 */
-  [data-testid="stSidebarCollapsedControl"] span,
-  [data-testid="stSidebarCollapseButton"] span,
-  [data-testid="stExpandSidebarButton"] span,
-  [data-testid="stSidebarCollapsedControl"] .material-symbols-rounded,
-  [data-testid="stSidebarCollapseButton"] .material-symbols-rounded,
-  [data-testid="stExpandSidebarButton"] .material-symbols-rounded {
-      font-size:0 !important; letter-spacing:0 !important; line-height:0 !important;
+  /* 侧边栏收起/展开按钮：图标字体不可用时用纯文字箭头，彻底不依赖字体 */
+  [data-testid="stSidebar"] button[kind="header"],
+  [data-testid="stSidebar"] button[kind="headerNoPadding"],
+  [data-testid="stSidebarCollapseButton"],
+  [data-testid="stSidebarCollapsedControl"] button,
+  [data-testid="stExpandSidebarButton"] button {
+      display:flex !important; align-items:center !important; justify-content:center !important;
+      background:rgba(255,255,255,.08) !important; border-radius:9px !important;
+      min-width:34px !important; min-height:30px !important; padding:0 !important;
   }
+  [data-testid="stSidebar"] button[kind="header"] *,
+  [data-testid="stSidebar"] button[kind="headerNoPadding"] *,
+  [data-testid="stSidebarCollapseButton"] *,
+  [data-testid="stSidebarCollapsedControl"] button *,
+  [data-testid="stExpandSidebarButton"] button * {
+      display:none !important;
+  }
+  /* 侧边栏内部：收起 → « */
+  [data-testid="stSidebar"] button[kind="header"]::after,
+  [data-testid="stSidebar"] button[kind="headerNoPadding"]::after,
+  [data-testid="stSidebarCollapseButton"]::after {
+      content:"\00AB"; font:700 20px/1 -apple-system,"Segoe UI",system-ui,sans-serif;
+      color:#E6EDF7 !important;
+  }
+  /* 侧边栏收起后浮在页面左上：展开 → » */
   [data-testid="stSidebarCollapsedControl"] button::after,
   [data-testid="stExpandSidebarButton"] button::after {
-      content:"\00BB"; font:700 22px/1 system-ui,sans-serif; color:#142B48;
+      content:"\00BB"; font:700 20px/1 -apple-system,"Segoe UI",system-ui,sans-serif;
+      color:#142B48 !important;
   }
-  [data-testid="stSidebarCollapseButton"] button::after {
-      content:"\00AB"; font:700 22px/1 system-ui,sans-serif; color:#E6EDF7;
+  [data-testid="stSidebarCollapsedControl"] button,
+  [data-testid="stExpandSidebarButton"] button {
+      background:rgba(20,43,72,.08) !important;
   }
 </style>
 """
