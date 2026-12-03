@@ -52,7 +52,7 @@ def _brand_img(name: str, cls: str, alt: str = "数途") -> str:
     return f'<img class="{cls}" src="{_img_uri(str(p), p.stat().st_mtime)}" alt="{alt}">'
 
 st.set_page_config(
-    page_title="数途 · 高校数学专业数据诊断平台",
+    page_title="数途 MATHWAY · 高校数学专业数据诊断平台",
     page_icon=str(_ICON) if _ICON.exists() else "🎓",
     layout="wide",
 )
@@ -91,6 +91,7 @@ CSS = """
                 display:flex;align-items:center;justify-content:center;font-size:18px; }
   .brand .t1{ font-size:16px;font-weight:700;letter-spacing:.5px; }
   .brand .t2{ font-size:10.5px;opacity:.65;margin-top:2px; }
+  .brand .en{ font-size:10px;font-weight:600;letter-spacing:2.5px;opacity:.72;margin-left:5px; }
   .brand img.logo{ background:transparent !important; object-fit:contain; padding:0; }
 
   .topbar{ display:flex; align-items:center; justify-content:space-between;
@@ -789,7 +790,7 @@ PAGES = [
 
 with st.sidebar:
     st.markdown(f'<div class="brand">{_brand_img("side_badge.png", "logo")}<div>'
-                '<div class="t1">数途</div><div class="t2">高校数学专业数据诊断平台</div>'
+                '<div class="t1">数途 <span class="en">MATHWAY</span></div><div class="t2">高校数学专业数据诊断平台</div>'
                 '</div></div>', unsafe_allow_html=True)
     choice = st.radio("导航", [p[0] for p in PAGES], label_visibility="collapsed")
     st.write("")
