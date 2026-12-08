@@ -10,10 +10,7 @@
 
 from __future__ import annotations
 
-import base64
 from datetime import date
-from functools import lru_cache
-from pathlib import Path
 
 import pandas as pd
 import plotly.graph_objects as go
@@ -35,27 +32,7 @@ except Exception:  # noqa: BLE001
     _MODERN = False
 W = {"width": "stretch"} if _MODERN else {"use_container_width": True}
 
-_ASSETS = Path(__file__).parent / "assets"
-_ICON = _ASSETS / "side_badge.png"
-
-
-@lru_cache(maxsize=4)
-def _img_uri(path: str, mtime: float) -> str:
-    """Inline PNG as a data URI so no static-file serving is needed."""
-    return "data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
-
-
-def _brand_img(name: str, cls: str, alt: str = "数途") -> str:
-    p = _ASSETS / name
-    if not p.exists():          # 图片缺失时不留破图，退回 emoji
-        return ""
-    return f'<img class="{cls}" src="{_img_uri(str(p), p.stat().st_mtime)}" alt="{alt}">'
-
-st.set_page_config(
-    page_title="数途 MATHWAY · 高校数学专业数据诊断平台",
-    page_icon=str(_ICON) if _ICON.exists() else "🎓",
-    layout="wide",
-)
+st.set_page_config(page_title="数途 · 高校数学专业数据诊断平台", page_icon="🎓", layout="wide")
 db.init_db()
 
 BLUE, DEEP = "#3978D5", "#142B48"
@@ -91,8 +68,6 @@ CSS = """
                 display:flex;align-items:center;justify-content:center;font-size:18px; }
   .brand .t1{ font-size:16px;font-weight:700;letter-spacing:.5px; }
   .brand .t2{ font-size:10.5px;opacity:.65;margin-top:2px; }
-  .brand .en{ font-size:10px;font-weight:600;letter-spacing:2.5px;opacity:.72;margin-left:5px; }
-  .brand img.logo{ background:transparent !important; object-fit:contain; padding:0; }
 
   .topbar{ display:flex; align-items:center; justify-content:space-between;
            background:#fff; border:1px solid #E6EAF2; border-radius:12px;
@@ -148,24 +123,6 @@ CSS = """
   div[data-testid="stDataFrame"]{ border-radius:10px;overflow:hidden;border:1px solid #E6EAF2; }
   div[data-testid="stPlotlyChart"]{ background:#fff;border:1px solid #E6EAF2;border-radius:10px;
       padding:4px 6px 2px; box-shadow:0 1px 3px rgba(16,24,40,.05); }
-  /* 根因修复：全局 [class*="st-"] 的 font-family 覆盖了图标字体，
-     使 Material 图标退化成文字（upload / keyboard_double_arrow_left）。 */
-  [data-testid="stIconMaterial"] {
-      font-family: "Material Symbols Rounded" !important;
-      font-feature-settings: "liga" !important;
-      font-variation-settings: "FILL" 0, "wght" 400, "GRAD" 0, "opsz" 24 !important;
-      font-style: normal !important;
-      letter-spacing: normal !important;
-      text-transform: none !important;
-      direction: ltr !important;
-  }
-  /* 品牌行：标题不换行，副标题自然换行 */
-  .brand{ flex-wrap:nowrap !important; align-items:center !important; }
-  .brand > div{ min-width:0 !important; }
-  .brand .t1{ white-space:nowrap !important; font-size:15px !important; line-height:1.2 !important; }
-  .brand .en{ font-size:9px !important; letter-spacing:1.6px !important; margin-left:4px !important;
-              opacity:.8 !important; }
-  .brand .t2{ font-size:9.5px !important; line-height:1.35 !important; }
 </style>
 """
 st.markdown(CSS, unsafe_allow_html=True)
@@ -807,8 +764,8 @@ PAGES = [
 ]
 
 with st.sidebar:
-    st.markdown(f'<div class="brand">{_brand_img("side_badge.png", "logo")}<div>'
-                '<div class="t1">数途 <span class="en">MATHWAY</span></div><div class="t2">高校数学专业数据诊断平台</div>'
+    st.markdown('<div class="brand"><div class="logo">🎓</div><div>'
+                '<div class="t1">数途</div><div class="t2">高校数学专业数据诊断平台</div>'
                 '</div></div>', unsafe_allow_html=True)
     choice = st.radio("导航", [p[0] for p in PAGES], label_visibility="collapsed")
     st.write("")
