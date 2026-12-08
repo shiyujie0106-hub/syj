@@ -17,10 +17,11 @@ import plotly.graph_objects as go
 import streamlit as st
 
 import db
+from data import STATS
 
 from data import (
     CAT_COLOR, CAT_NAME, CATEGORIES, CONFIG, COURSES, COURSE_BY_NAME,
-    COURSE_CATEGORIES, COURSE_ORDER, DATA_NOTE, DIM_KEYS, DIM_NAME, JOBS,
+    COURSE_CATEGORIES, COURSE_ORDER, DATA_NOTE, DIM_KEYS, DIM_NAME, JOB_BY_ID, JOBS,
     PRESETS, SCHOOLS, SCHOOL_BY_ID, TERM_LABELS, VERSION, cat_demand,
     demand_weight, preset_courses, school_courses,
 )
@@ -34,6 +35,9 @@ W = {"width": "stretch"} if _MODERN else {"use_container_width": True}
 
 st.set_page_config(page_title="数途 · 高校数学专业数据诊断平台", page_icon="🎓", layout="wide")
 db.init_db()
+for _j in db.list_jobs():
+    if _j["id"] in JOB_BY_ID:
+        JOB_BY_ID[_j["id"]]["demand"] = _j["demand"]
 
 BLUE, DEEP = "#3978D5", "#142B48"
 
@@ -477,6 +481,48 @@ def page_jobs():
                 f'</tr></thead><tbody>{"".join(body)}</tbody></table>', unsafe_allow_html=True)
 
     st.write("")
+    # —— 真实样本统计（来自 3855 条岗位明细）
+    if STATS:
+        sec("真实样本统计", f"{STATS['total']['n_posts']} 条岗位 · {STATS['total']['n_hires']} 人 · "
+                            f"{STATS['date_from']} 至 {STATS['date_to']}")
+        rows = []
+        for cid, cname, _c, _d in CATEGORIES:
+            st_dir = STATS["by_dir"].get(cname)
+            if not st_dir:
+                continue
+            rows.append({
+                "方向": cname, "岗位数": st_dir["n_posts"], "招聘人数": st_dir["n_hires"],
+                "城市分布": "、".join(f"{k}{v}" for k, v in list(st_dir["cities"].items())[:3]),
+                "学历分布": "、".join(f"{k}{v}" for k, v in list(st_dir["degrees"].items())[:3]),
+                "代表单位": "、".join(st_dir["units"][:2]),
+            })
+        st.dataframe(pd.DataFrame(rows), hide_index=True, height=250, **W,
+                     column_config={"方向": st.column_config.TextColumn(width=110),
+                                    "岗位数": st.column_config.NumberColumn(width=80),
+                                    "招聘人数": st.column_config.NumberColumn(width=85),
+                                    "城市分布": st.column_config.TextColumn(width=170),
+                                    "学历分布": st.column_config.TextColumn(width=180),
+                                    "代表单位": st.column_config.TextColumn(width=260)})
+        st.caption(f"数据来源：{STATS['source']}。完整明细含来源链接与发布日期，可在「数据管理中心」导出。")
+
+    # —— 岗位能力需求编辑
+    with st.expander("编辑岗位能力需求（0—3 级，保存后对全站生效）"):
+        jdf = pd.DataFrame([{"岗位": j["name"], **{DIM_NAME[k]: j["demand"][k] for k in DIM_KEYS}}
+                            for j in JOBS])
+        jed = st.data_editor(jdf, hide_index=True, **W,
+                             column_config={"岗位": st.column_config.TextColumn(width=200, disabled=True),
+                                            **{DIM_NAME[k]: st.column_config.NumberColumn(
+                                                min_value=0, max_value=3, step=1, width=64)
+                                               for k in DIM_KEYS}})
+        if st.button("💾 保存岗位能力需求", **W):
+            payload = {r["岗位"]: {k: int(r[DIM_NAME[k]]) for k in DIM_KEYS} for _, r in jed.iterrows()}
+            db.update_job_demands(payload)
+            for j in JOBS:
+                if j["name"] in payload:
+                    j["demand"] = payload[j["name"]]
+            st.success(f"已更新 {len(payload)} 个岗位")
+            st.rerun()
+
     left, right = st.columns([1, 1], gap="small")
     with left:
         sec("技能权重明细", "全部岗位平均")
@@ -753,6 +799,98 @@ def page_data():
                     unsafe_allow_html=True)
 
 
+
+# ---------------------------------------------------------------- 7 院校对比
+def school_coverage(courses: list[dict]) -> dict[str, float]:
+    out = {}
+    for k in DIM_KEYS:
+        pool = [c for c in courses if c[k] > 0]
+        denom = sum(c["credits"] for c in pool) * 3
+        out[k] = (sum(c["credits"] * c[k] for c in courses) / denom) if denom else 0.0
+    return out
+
+
+def page_compare():
+    topbar("院校对比")
+    sec("多校培养方案对比", "同一把尺子量不同学校")
+    schools = db.list_schools()
+    if len(schools) < 2:
+        st.markdown('<div class="warnbox">至少需要两所学校才能对比。请先在顶部新建一所。</div>',
+                    unsafe_allow_html=True)
+        return
+
+    name_of = {x["id"]: f'{x["name"]}·{x["major"]}' for x in schools}
+    ids = [x["id"] for x in schools]
+    picked = st.multiselect("选择学校（2—4 所）", ids, default=ids[:3],
+                            format_func=lambda i: name_of[i])
+    if len(picked) < 2:
+        st.markdown('<div class="warnbox">请至少选择两所学校。</div>', unsafe_allow_html=True)
+        return
+
+    covs = {sid: school_coverage(db.courses_of(sid)) for sid in picked}
+
+    # 表一：方向匹配度
+    rows, best = [], {}
+    for cid, cname, _c, _d in CATEGORIES:
+        d = cat_demand(cid)
+        vals = {sid: match_score(covs[sid], d) for sid in picked}
+        r = {"岗位方向": cname}
+        for sid in picked:
+            r[name_of[sid]] = round(vals[sid] * 100, 1)
+        r["差异"] = round((max(vals.values()) - min(vals.values())) * 100, 1)
+        best[cname] = max(vals, key=vals.get)
+        rows.append(r)
+
+    def cell(v, lo=40, hi=85):
+        t = max(0.0, min(1.0, (v - lo) / (hi - lo)))
+        return f'rgba(57,120,213,{0.10 + 0.75 * t:.2f})', ("#fff" if t > 0.62 else "#142B48")
+
+    head = "".join(f'<th class="c">{name_of[s]}</th>' for s in picked)
+    body = []
+    for r in rows:
+        cells = []
+        for s in picked:
+            bg, fg = cell(r[name_of[s]])
+            cells.append(f'<td class="c" style="background:{bg};color:{fg};font-weight:600">'
+                         f'{r[name_of[s]]:.1f}</td>')
+        body.append(f'<tr><td><b>{r["岗位方向"]}</b></td>{"".join(cells)}'
+                    f'<td class="c" style="color:#B26A00">{r["差异"]:.1f}</td></tr>')
+    st.markdown(f'<table class="dt"><thead><tr><th>岗位方向</th>{head}'
+                f'<th class="c">差异</th></tr></thead><tbody>{"".join(body)}</tbody></table>',
+                unsafe_allow_html=True)
+    st.caption("数值 = 该校课程体系对该方向技能需求的加权匹配度（0—100）。"
+               "「差异」= 最高分与最低分之差，越大说明校际培养方案分歧越大。")
+
+    st.write("")
+    left, right = st.columns([1, 1], gap="small")
+    with left:
+        sec("能力覆盖对比", "七项能力")
+        rows2 = []
+        for k in DIM_KEYS:
+            r = {"能力维度": DIM_NAME[k]}
+            for sid in picked:
+                r[name_of[sid]] = round(covs[sid][k] * 3, 2)
+            rows2.append(r)
+        st.dataframe(pd.DataFrame(rows2), hide_index=True, **W)
+    with right:
+        sec("结论", "自动生成")
+        top_dir = max(rows, key=lambda r: r["差异"])
+        lines = []
+        for cname, sid in best.items():
+            lines.append(f"· <b>{cname}</b> 最匹配 {name_of[sid]}")
+        st.markdown(
+            f'<div class="concl">✔ <b>{top_dir["岗位方向"]}</b> 的校际差异最大（{top_dir["差异"]:.1f} 分），'
+            f'说明这个方向最依赖培养方案的侧重点。<br>'
+            + "<br>".join(lines[:3]) +
+            f'<br>✔ 差异越小（如同为 {min(rows, key=lambda r: r["差异"])["岗位方向"]} 方向），'
+            f'说明各校课程供给比较接近。</div>', unsafe_allow_html=True)
+
+    st.write("")
+    exp = pd.DataFrame(rows)
+    st.download_button("⬇ 导出对比表 CSV", exp.to_csv(index=False).encode("utf-8-sig"),
+                       file_name="院校对比.csv", mime="text/csv", **W)
+
+
 # ---------------------------------------------------------------- 侧栏
 PAGES = [
     ("数据驾驶舱", page_dashboard),
@@ -760,6 +898,7 @@ PAGES = [
     ("就业岗位数据库", page_jobs),
     ("智能匹配诊断", page_match),
     ("诊断报告中心", page_report),
+    ("院校对比", page_compare),
     ("数据管理中心", page_data),
 ]
 

@@ -178,3 +178,15 @@ def list_jobs() -> list[dict]:
         d["demand"] = {k: d.pop(k) for k in DIM_KEYS}
         out.append(d)
     return out
+
+
+def update_job_demands(rows: dict) -> int:
+    """rows: {岗位名: {M1: 0-3, ...}}"""
+    n = 0
+    with _conn() as c:
+        for name, d in rows.items():
+            c.execute(
+                "UPDATE jobs SET M1=?,M2=?,M3=?,M4=?,M5=?,M6=?,M7=? WHERE name=?",
+                (*[int(d.get(k, 0)) for k in DIM_KEYS], name))
+            n += 1
+    return n

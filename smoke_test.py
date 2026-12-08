@@ -5,7 +5,7 @@ import sys
 from streamlit.testing.v1 import AppTest
 
 PAGES = ["数据驾驶舱", "课程体系管理", "就业岗位数据库",
-         "智能匹配诊断", "诊断报告中心", "数据管理中心"]
+         "智能匹配诊断", "诊断报告中心", "院校对比", "数据管理中心"]
 fail = 0
 
 for page in PAGES:
