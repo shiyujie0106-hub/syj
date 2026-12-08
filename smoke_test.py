@@ -10,6 +10,7 @@ fail = 0
 
 for page in PAGES:
     at = AppTest.from_file("app.py", default_timeout=180)
+    at.session_state["authed"] = True
     at.run()
     if at.exception:
         print(f"[{page}] INIT FAIL: {str(at.exception[0].value)[:300]}")

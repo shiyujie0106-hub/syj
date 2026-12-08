@@ -35,6 +35,40 @@ W = {"width": "stretch"} if _MODERN else {"use_container_width": True}
 
 st.set_page_config(page_title="数途 · 高校数学专业数据诊断平台", page_icon="🎓", layout="wide")
 db.init_db()
+
+
+def _password() -> str:
+    import os
+    try:
+        if "password" in st.secrets:
+            return str(st.secrets["password"])
+    except Exception:  # noqa: BLE001
+        pass
+    return os.environ.get("SHUTU_PASSWORD", "shutu2026")
+
+
+def _gate() -> None:
+    if st.session_state.get("authed"):
+        return
+    st.markdown('<div style="height:14vh"></div>', unsafe_allow_html=True)
+    c = st.columns([1, 1.1, 1])[1]
+    with c:
+        st.markdown('<div class="kpi" style="text-align:center;padding:26px 22px">'
+                    '<div style="font-size:22px;font-weight:700;color:#142B48">数途</div>'
+                    '<div class="note" style="margin-top:6px">高校数学专业数据诊断平台</div></div>',
+                    unsafe_allow_html=True)
+        pw = st.text_input("访问口令", type="password", placeholder="请输入访问口令",
+                           label_visibility="collapsed")
+        if st.button("进入系统", **W):
+            if pw == _password():
+                st.session_state["authed"] = True
+                st.rerun()
+            else:
+                st.error("口令不正确")
+    st.stop()
+
+
+_gate()
 for _j in db.list_jobs():
     if _j["id"] in JOB_BY_ID:
         JOB_BY_ID[_j["id"]]["demand"] = _j["demand"]
@@ -696,6 +730,26 @@ def page_report():
                     '三、补修路径（按学期）<br>四、方法与局限声明<br><br>'
                     '导出 HTML，可直接打印成 PDF 交给老师。</div>', unsafe_allow_html=True)
         st.write("")
+        try:
+            import pdf_report
+            if pdf_report.available():
+                _pdf = pdf_report.build_pdf(
+                    title, {"data_note": DATA_NOTE},
+                    [("当前匹配度", f"{score * 100:.1f}%"),
+                     ("明显缺口", f"{int((gaps['缺口'] > .5).sum())} 项"),
+                     ("建议补修", f"{len(path)} 门"),
+                     ("补修后", f"{final * 100:.1f}%")],
+                    gaps.to_dict("records"),
+                    path,
+                    [{"课程": n, "学期": COURSE_BY_NAME[n]["term_label"],
+                      "学分": COURSE_BY_NAME[n]["credits"]} for n in sel],
+                    VERSION)
+                st.download_button("⬇  下载诊断报告（PDF）", data=_pdf,
+                                   file_name=f"数途诊断报告_{date.today().isoformat()}.pdf",
+                                   mime="application/pdf", **W)
+        except Exception as _e:  # noqa: BLE001
+            st.caption(f"PDF 生成不可用：{_e}")
+
         st.download_button("⬇  下载诊断报告（HTML）",
                            build_report(sel, cov, demand, score, gaps, path, final, title).encode(),
                            file_name=f"数途诊断报告_{date.today().isoformat()}.html",
